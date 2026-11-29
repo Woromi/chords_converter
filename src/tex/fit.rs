@@ -99,6 +99,11 @@ const REMINDER: u8 = 80;
 const REPEATED_ROWS: u8 = 85;
 const CHORDS_OFF: u8 = 70;
 const SMALLER_TYPE: u8 = 20;
+/// The strumming patterns hidden on small paper: every word and chord
+/// stays, and a pattern is read once, at the top, not part after part,
+/// so it costs less than chords hidden in a part, more than a chorus
+/// shortened to its reminder, which is still there to glance back at.
+const STRUMMING_OFF: u8 = 72;
 /// The second voice in parentheses on the main line instead of a row of its
 /// own: every word and chord stays, only which words go together is read
 /// from the brackets rather than seen.
@@ -432,6 +437,7 @@ pub fn proposals(text: &str) -> Vec<Proposal> {
     proposals.extend(chordlines::chords_across_lines(&infos, &names));
     proposals.extend(chords_off(&names, &infos, Stage::SmallPaper));
     proposals.extend(inside::chords_inside(&names, &infos, Stage::SmallPaper));
+    proposals.extend(strumming_off(text, &scan));
     proposals.extend(smaller_type(text, &scan, &infos));
     proposals.extend(second_voice_inline(text, &scan, &infos));
     proposals.extend(joined_lines(&names, &infos, scan.lang.as_deref()).0);
@@ -1889,6 +1895,53 @@ fn smaller_type(text: &str, scan: &Scan, infos: &[PartInfo]) -> Vec<Proposal> {
     }]
 }
 
+/// The strumming patterns hidden on small paper
+/// (`\\strummingoffonsmallpage`). Small paper prints the `str` block a row
+/// a pattern under the capo note, and a `\\strum` in the body as a note
+/// of its own. The block is decided at the song's first verse or chorus,
+/// so the switch goes in front of the first part, where it hides the
+/// notes after it too. Not offered when a switch already turns strumming
+/// off; one turning it on is a person's decision, and it stays.
+fn strumming_off(text: &str, scan: &Scan) -> Vec<Proposal> {
+    let codes: Vec<&str> = text.lines().map(code_of).collect();
+    if codes
+        .iter()
+        .any(|c| has_word(c, "strummingoff") || has_word(c, "strummingoffonsmallpage"))
+    {
+        return Vec::new();
+    }
+    let rows = codes
+        .iter()
+        .map(|c| c.matches("\\strum{").count() + c.matches("\\strum[").count())
+        .sum::<usize>();
+    let Some(first) = scan.parts.first() else {
+        return Vec::new();
+    };
+    if rows == 0 {
+        return Vec::new();
+    }
+    let line_start = text[..first.span.start].rfind('\n').map_or(0, |at| at + 1);
+    vec![Proposal {
+        id: format!("strummingoffonsmallpage@{}", first.line),
+        kind: "strummingoffonsmallpage",
+        stage: Stage::SmallPaper,
+        line: first.line,
+        description: format!(
+            "hide the strumming pattern{} on small paper: \\strummingoffonsmallpage",
+            if rows == 1 { "" } else { "s" }
+        ),
+        gain_lines: rows,
+        score: STRUMMING_OFF,
+        edits: vec![Edit {
+            span: line_start..line_start,
+            replacement: "\\strummingoffonsmallpage\n\n".to_string(),
+        }],
+        effects: Vec::new(),
+        sources: Vec::new(),
+        joins: None,
+    }]
+}
+
 /// The second voice inline on large paper: `\\multivoice{main}{second}`
 /// printed `main (second)` instead of stacked, which saves the second
 /// voice's row on every line that has one. Small paper drops the second
@@ -2552,6 +2605,47 @@ mod tests {
             "{out}"
         );
         assert!(!ids(&out).iter().any(|id| id.starts_with("smaller")));
+    }
+
+    #[test]
+    fn strumming_patterns_can_be_hidden_on_small_paper() {
+        let strummed = |switch: &str| {
+            format!(
+                "\\beginsong{{T}}[\n    lang={{czech}},\n    str={{\n            \\strum{{}}{{D-DU-UDU}},\n            % \\strum{{R}}{{DUDU}},\n            \\strum[16]{{R}}{{D-DUD-DU-UD--UDU}},\n        }},\n]\n\n{switch}{}{}\\endsong\n",
+                part("\\beginverse", &V),
+                part("\\beginverse", &["\\strum{konec}{DUDUDUDU}", "\\[C]Jedna"]),
+            )
+        };
+        let text = strummed("");
+        let all = proposals(&text);
+        let p = all
+            .iter()
+            .find(|p| p.kind == "strummingoffonsmallpage")
+            .unwrap();
+        // Two rows of the block and the note in verse 2; the one commented
+        // out prints nothing.
+        assert_eq!(p.gain_lines, 3);
+        assert_eq!(p.stage, Stage::SmallPaper);
+        assert_eq!(p.grade(), "fair");
+        // Before the chords hidden in a part, after a chorus reminder.
+        assert!(STRUMMING_OFF < REMINDER && STRUMMING_OFF > CHORDS_OFF);
+        let out = apply(&text, &[p]).unwrap();
+        assert!(
+            out.contains("]\n\n\\strummingoffonsmallpage\n\n\\beginverse\n"),
+            "{out}"
+        );
+        assert!(!ids(&out).iter().any(|id| id.starts_with("strumming")));
+
+        // Off already, on any paper: nothing to offer. No patterns: nothing.
+        for done in ["\\strummingoff\n", "\\strummingoffonsmallpage\n"] {
+            assert!(
+                !ids(&strummed(done))
+                    .iter()
+                    .any(|id| id.starts_with("strumming"))
+            );
+        }
+        let plain = song(&part("\\beginverse", &V));
+        assert!(!ids(&plain).iter().any(|id| id.starts_with("strumming")));
     }
 
     #[test]

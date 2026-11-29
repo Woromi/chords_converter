@@ -178,7 +178,9 @@ Song.tex
   repeats the chords of an earlier one: the same chords, `\nochord` aside,
   or the start of them for a part cut short (a last chorus of three
   lines). Once A4 fits, the changes act on small paper only:
-  `\chordsoffonsmallpage`, then `\smalleronsmallpage` as the last resort.
+  `\strummingoffonsmallpage` for a song with strumming patterns (A5 prints
+  them a row each under the capo note), `\chordsoffonsmallpage`, then
+  `\smalleronsmallpage` as the last resort.
 - **Rating.** Each proposal has a score from 0 to 100 for how readable it
   leaves the song, and a grade: good (75 and up), fair (55), poor (35), last
   resort. Within a stage they are listed by score, then by the lines they
@@ -192,6 +194,7 @@ Song.tex
   | the second voice inline on A4 | 85 | every word and chord kept; which words go together read from the brackets |
   | `\insertchorus*` | 80 | one glance back to the chorus, and back |
   | `\chordsoff`, `\chordsoffonsmallpage` inside a part | 75 | the chords a line or two back, in the same part |
+  | `\strummingoffonsmallpage` | 72 | every word and chord kept; the pattern, read once at the top, is not on A5 |
   | `\chordsoff`, `\chordsoffonsmallpage` | 70 | words read here, chords somewhere else, line after line |
   | `\smalleronsmallpage` | 20 | the whole song harder to read |
 

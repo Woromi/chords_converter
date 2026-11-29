@@ -292,7 +292,9 @@ the ones that keep the song most readable first:
    a part whose lines repeat the chords of its first lines hides them
    after those, the switch on a line of its own; on A4, the
    second voice printed inline (`\iflargepaper\multivoiceinline\fi`,
-   A5 drops it anyway) where no line gets too wide;
+   A5 drops it anyway) where no line gets too wide; on A5, the strumming
+   patterns hidden (`\strummingoffonsmallpage` before the first part, a
+   row saved for each), after a chorus reminder and before any chords;
 3. `\smalleronsmallpage` (bare form only, 8 pt; anything smaller is too small
    to play from).
 

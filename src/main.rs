@@ -1292,9 +1292,9 @@ a song shorter, for a person to accept or reject, rated by how readable they lea
 poor, last resort) and most readable first: a chorus shortened to its
 reminder line, chords hidden inside a part whose lines repeat its first
 lines' chords, chords hidden where they repeat ones shown just before
-(the nearer, the better, and late in the song rather than early), a
-smaller type on small paper, and with --measure the second voice inline on
-A4 where no line gets too wide.
+(the nearer, the better, and late in the song rather than early), the
+strumming patterns hidden and a smaller type on small paper, and with
+--measure the second voice inline on A4 where no line gets too wide.
 --fit a4|a5 keeps to the ones that help fit that paper; --measure typesets
 the song with the songbook's own checkpaper.py (the songbook is
 ../ZubuvZpevnik unless --songbook says otherwise; its package and scripts are
