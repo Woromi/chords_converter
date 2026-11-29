@@ -79,7 +79,8 @@ pub struct Scan {
 /// (`ori`, `tun`, `tem`; its chord diagrams aside), then `met` and `cap`,
 /// which print at the start of the song. Then the keys that print nothing,
 /// a key this list does not name among them, just before `pap`; and
-/// `chr` last, since its diagrams run over several lines.
+/// `chr` and `str` last, since they run over several lines, in the order
+/// the box prints them: the strumming patterns under the chord diagrams.
 const PRELUDE_ORDER: [&str; 12] = [
     "by", "ori", "tun", "tem", "met", "cap", "lang", "key", "tags", "src", "", "pap",
 ];
@@ -88,8 +89,10 @@ const PRELUDE_ORDER: [&str; 12] = [
 /// keep the order they came in.
 pub fn prelude_rank(key: &str) -> usize {
     let unknown = PRELUDE_ORDER.iter().position(|k| k.is_empty()).unwrap();
-    if key == "chr" {
-        return PRELUDE_ORDER.len();
+    match key {
+        "chr" => return PRELUDE_ORDER.len(),
+        "str" => return PRELUDE_ORDER.len() + 1,
+        _ => {}
     }
     PRELUDE_ORDER
         .iter()

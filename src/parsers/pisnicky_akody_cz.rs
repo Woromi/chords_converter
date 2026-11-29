@@ -60,6 +60,7 @@ impl SongParser for PisnickyAkordyCzParser {
             tuning: None,   // Not provided by the site.
             capo: None,     // Not provided by the site.
             extra: Vec::new(),
+            strumming: Vec::new(),
             parts: parse_body(&sheet),
         }
     }

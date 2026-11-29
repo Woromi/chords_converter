@@ -96,6 +96,7 @@ impl SongParser for GuitarTunaComParser {
             tuning,
             capo,
             extra: Vec::new(),
+            strumming: Vec::new(),
             parts: parse_body(&sheet),
         }
     }

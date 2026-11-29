@@ -35,6 +35,16 @@ impl SongPrinter for TextPrinter {
         for (label, value) in &song.extra {
             writeln!(writer, "{}: {}", label, value)?;
         }
+        // As the text parser reads it back: the label before an `=`, the
+        // sixteenths marked `[16]`, as `\strum[16]` marks them.
+        for strum in &song.strumming {
+            let label = match strum.label.as_str() {
+                "" => String::new(),
+                label => format!("{} = ", label),
+            };
+            let unit = if strum.sixteenths { "[16] " } else { "" };
+            writeln!(writer, "Strumming: {}{}{}", label, unit, strum.pattern)?;
+        }
         writeln!(writer)?; // Empty line separating metadata from the lyrics
 
         // 3. Iterate through parts
@@ -126,6 +136,9 @@ Meter:    3/4
 Capo:     2
 Language: english
 Year: 1973
+Strumming: Bridge in triplets
+Strumming: D-DU-UDU
+Strumming: Chorus = [16] D-DUD-DU-UD--UDU
 
 [Intro]
 Em      D

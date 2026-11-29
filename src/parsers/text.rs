@@ -1,5 +1,5 @@
 use super::SongParser;
-use crate::models::{Chord, Line, Part, PartType, PlacedChord, Song};
+use crate::models::{Chord, Line, Part, PartType, PlacedChord, Song, Strum};
 
 /// Parses plain-text songs written in the common "chords over lyrics" layout,
 /// e.g. a line of chords positioned above the lyric line they belong to:
@@ -173,6 +173,7 @@ struct Header {
     language: Option<String>,
     capo: Option<u8>,
     extra: Vec<(String, String)>,
+    strumming: Vec<Strum>,
 }
 
 impl Header {
@@ -188,6 +189,7 @@ impl Header {
             language: None,
             capo: None,
             extra: Vec::new(),
+            strumming: Vec::new(),
         }
     }
 
@@ -210,6 +212,16 @@ impl Header {
                 self.capo = value.split_whitespace().next().and_then(|v| v.parse().ok())
             }
             "source" | "zdroj" | "url" => self.source_website = value,
+            // `Strumming: D-DU-UDU` for the main pattern, and with a label
+            // before an `=` for a part's: `Strumming: Chorus = [16] D-DU…`.
+            // A value that is no pattern is kept as it was written.
+            "strumming" | "strum" | "rytmus" | "úder" | "uder" => {
+                let (part, pattern) = value.rsplit_once('=').unwrap_or(("", &value));
+                match Strum::read(part, pattern) {
+                    Some(strum) => self.strumming.push(strum),
+                    None => self.extra.push((label.to_string(), value)),
+                }
+            }
             _ => self.extra.push((label.to_string(), value)),
         }
     }
@@ -226,6 +238,7 @@ impl Header {
             tuning: self.tuning,
             capo: self.capo,
             extra: self.extra,
+            strumming: self.strumming,
             parts,
         }
     }

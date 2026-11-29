@@ -81,6 +81,7 @@ impl SongParser for KytaryCzParser {
             tuning: None, // Not provided by the site.
             capo: parse_capo(&document),
             extra: Vec::new(),
+            strumming: Vec::new(),
             parts,
         }
     }

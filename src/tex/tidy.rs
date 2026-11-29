@@ -1989,11 +1989,11 @@ mod tests {
 
     #[test]
     fn the_prelude_keys_come_in_the_songbooks_order() {
-        let text = "\\beginsong{T}[\n    by={X},\n    lang={english},\n    tem={90},\n    met={3/4},\n    chr={\n            \\gtab{C}{X32010}\n        },\n    tun={Standard},\n    % key={},\n    difficulty={easy},\n    cap={2},\n    src={https://example.org/a\\%20b},\n    tabber={Y},\n    pap={a4,a5}\n]\n\n\\beginverse\n    \\[C]Paper boats\n\\endverse\n\n\\endsong\n";
+        let text = "\\beginsong{T}[\n    by={X},\n    str={\n            \\strum{}{D-DU-UDU},\n            \\strum{R}{DUDUDUDU}\n        },\n    lang={english},\n    tem={90},\n    met={3/4},\n    chr={\n            \\gtab{C}{X32010}\n        },\n    tun={Standard},\n    % key={},\n    difficulty={easy},\n    cap={2},\n    src={https://example.org/a\\%20b},\n    tabber={Y},\n    pap={a4,a5}\n]\n\n\\beginverse\n    \\[C]Paper boats\n\\endverse\n\n\\endsong\n";
         let (tidied, changes) = tidy(text);
         assert_eq!(
             tidied,
-            "\\beginsong{T}[\n    by={X},\n    tun={Standard},\n    tem={90},\n    met={3/4},\n    cap={2},\n    lang={english},\n    % key={},\n    src={https://example.org/a\\%20b},\n    difficulty={easy},\n    tabber={Y},\n    pap={a4,a5},\n    chr={\n            \\gtab{C}{X32010}\n        },\n]\n\n\\beginverse\n    \\[C]Paper boats\n\\endverse\n\n\\endsong\n"
+            "\\beginsong{T}[\n    by={X},\n    tun={Standard},\n    tem={90},\n    met={3/4},\n    cap={2},\n    lang={english},\n    % key={},\n    src={https://example.org/a\\%20b},\n    difficulty={easy},\n    tabber={Y},\n    pap={a4,a5},\n    chr={\n            \\gtab{C}{X32010}\n        },\n    str={\n            \\strum{}{D-DU-UDU},\n            \\strum{R}{DUDUDUDU}\n        },\n]\n\n\\beginverse\n    \\[C]Paper boats\n\\endverse\n\n\\endsong\n"
         );
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].line, 2);

@@ -17,7 +17,43 @@ pub struct Song {
     /// `Label: value` pairs the source provided that have no field of their
     /// own (year, album, writers, ...), kept in the order they were read.
     pub extra: Vec<(String, String)>,
+    /// The strumming patterns the source gave, the main one first.
+    pub strumming: Vec<Strum>,
     pub parts: Vec<Part>,
+}
+
+/// A strumming pattern, as the songbook's `\strum[16]{label}{pattern}`
+/// draws it: one character a stroke, `D` down, `U` up, `x` a muted chuck,
+/// `-` a stroke the hand makes without touching the strings. The strokes
+/// are eighth notes, or sixteenths when `sixteenths` is set.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Strum {
+    /// Which part of the song it is for (`Chorus`), empty for the main
+    /// pattern, which the book prints as "Strumming:".
+    pub label: String,
+    /// Nothing but `D`, `U`, `x` and `-`, as `Strum::read` checks.
+    pub pattern: String,
+    pub sixteenths: bool,
+}
+
+impl Strum {
+    /// The pattern out of how the text format writes it: the strokes,
+    /// spaces between them allowed, after an optional `[16]`. `None` for
+    /// anything else, so a value that is no pattern stays the text it was.
+    pub fn read(label: &str, value: &str) -> Option<Strum> {
+        let value = value.trim();
+        let (sixteenths, strokes) = match value.strip_prefix("[16]") {
+            Some(rest) => (true, rest),
+            None => (false, value),
+        };
+        let pattern: String = strokes.chars().filter(|c| !c.is_whitespace()).collect();
+        let strokes_only = pattern.chars().all(|c| matches!(c, 'D' | 'U' | 'x' | '-'));
+        (!pattern.is_empty() && strokes_only).then(|| Strum {
+            label: label.trim().to_string(),
+            pattern,
+            sixteenths,
+        })
+    }
 }
 
 #[derive(Clone, Debug)]

@@ -1,6 +1,6 @@
 use super::SongParser;
 use super::text::{meter_of, parse_body, shorten_minor_name};
-use crate::models::Song;
+use crate::models::{Song, Strum};
 use scraper::{Html, Selector};
 use serde_json::Value;
 
@@ -11,7 +11,9 @@ use serde_json::Value;
 /// render, and the sheet lives in it under
 /// `store.page.data.tab_view.wiki_tab.content`.
 ///
-/// Beside it, `store.page.data.tab_view.meta` holds what the site prints in
+/// Beside it, `store.page.data.tab_view.strummings` holds the strumming
+/// patterns the site draws above the sheet (`strumming`), and
+/// `store.page.data.tab_view.meta` holds what the site prints in
 /// the sheet's header — the fret the capo is on, the tuning, the key. None of
 /// the three need be written into the sheet itself, and the capo regularly is
 /// not, so the header is read before the tabber's remark is.
@@ -77,6 +79,10 @@ impl SongParser for UltimateGuitarComParser {
         if let Some(author) = field("/tab/username") {
             extra.push(("Tabber".to_string(), author));
         }
+        let (strumming, undrawn) = strumming(data.and_then(|d| d.pointer("/tab_view/strummings")));
+        for note in undrawn {
+            extra.push(("Strumming".to_string(), note));
+        }
 
         Song {
             title,
@@ -102,9 +108,113 @@ impl SongParser for UltimateGuitarComParser {
                 .or(notes.capo)
                 .or(says_no_capo(html_content).then_some(0)),
             extra,
+            strumming,
             parts: parse_body(&strip_markup(body)),
         }
     }
+}
+
+/// The strumming patterns the page draws, and a note on each one
+/// `\\strum` cannot draw (`Chorus in triplets`).
+///
+/// Each pattern is a part's name, a note value (`denuminator`: 4, 8 or 16)
+/// and the strokes, one number each (`measures`). The site's own script
+/// reads the number as the stroke and a hundreds digit of 0 a down
+/// stroke, 1 an up stroke and 2 none; the last digit is how: 1 plain,
+/// 2 muted, 3 accented, and of the strokeless ones 1 a palm-muted strum,
+/// 2 a pause and 3 a rest. `\\strum` draws `D`, `U`, `x` and `-`, so an
+/// accent is a plain stroke, a muted stroke and a palm-muted strum are
+/// `x`, and a pause and a rest are `-`. A quarter note is an eighth and a
+/// skipped one. A pattern in triplets has no `\\strum`, so the draft
+/// only says there was one; so does a pattern with a stroke the site's
+/// script would not know either, or in a note value it has no name for.
+///
+/// The main pattern, the one a single pattern or one called "Whole Song"
+/// is, goes without a label, the book printing it as "Strumming:", and
+/// first, where the song spec wants it.
+fn strumming(patterns: Option<&Value>) -> (Vec<Strum>, Vec<String>) {
+    let mut drawn = Vec::new();
+    let mut undrawn = Vec::new();
+    for pattern in patterns.and_then(Value::as_array).into_iter().flatten() {
+        let label = pattern
+            .get("part")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let triplets = match pattern.get("is_triplet") {
+            Some(Value::Bool(set)) => *set,
+            Some(Value::Number(set)) => set.as_u64() != Some(0),
+            _ => false,
+        };
+        let unit = pattern.get("denuminator").and_then(Value::as_u64);
+        let strokes = pattern
+            .get("measures")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|stroke| {
+                let code = stroke.get("measure").unwrap_or(stroke).as_u64()?;
+                match code {
+                    1 | 3 => Some('D'),
+                    101 | 103 => Some('U'),
+                    2 | 102 | 201 => Some('x'),
+                    202 | 203 => Some('-'),
+                    _ => None,
+                }
+            })
+            .collect::<Option<String>>();
+        let (pattern, sixteenths) = match (strokes, unit, triplets) {
+            (Some(strokes), Some(8), false) => (strokes, false),
+            (Some(strokes), Some(16), false) => (strokes, true),
+            (Some(strokes), Some(4), false) => {
+                (strokes.chars().flat_map(|c| [c, '-']).collect(), false)
+            }
+            (Some(strokes), _, _) if strokes.is_empty() => continue,
+            (strokes, _, triplets) => {
+                let name = if label.is_empty() {
+                    "a pattern"
+                } else {
+                    &label
+                };
+                let why = match (strokes, triplets) {
+                    (None, _) => "with strokes not read",
+                    (_, true) => "in triplets",
+                    _ => "in an unknown note value",
+                };
+                undrawn.push(format!("{} {}", name, why));
+                continue;
+            }
+        };
+        if pattern.is_empty() {
+            continue;
+        }
+        drawn.push(Strum {
+            label,
+            pattern,
+            sixteenths,
+        });
+    }
+    let main = |label: &str| {
+        matches!(
+            label.to_lowercase().as_str(),
+            "whole song"
+                | "entire song"
+                | "all"
+                | "main pattern"
+                | "suggested pattern"
+                | "basic pattern"
+        )
+    };
+    let only = drawn.len() == 1;
+    for strum in &mut drawn {
+        if only || main(&strum.label) {
+            strum.label.clear();
+        }
+    }
+    drawn.sort_by_key(|strum| !strum.label.is_empty());
+    (drawn, undrawn)
 }
 
 /// Whether the page says outright that the song needs no capo. The header's
@@ -538,5 +648,86 @@ mod tests {
 
         assert_eq!(song.title, "Unknown Title");
         assert!(song.parts.is_empty());
+    }
+
+    /// A page with these strumming patterns, as the site stores them.
+    fn strummed(patterns: Value) -> Song {
+        parse_page(&page_of(serde_json::json!({
+            "tab": { "song_name": "A Song", "artist_name": "A Band" },
+            "tab_view": {
+                "wiki_tab": { "content": "[Verse]\r\n[tab][ch]C[/ch]\r\nand away we go[/tab]" },
+                "strummings": patterns,
+            },
+        })))
+    }
+
+    fn strokes(codes: &[u64]) -> Value {
+        codes
+            .iter()
+            .map(|code| serde_json::json!({ "measure": code }))
+            .collect()
+    }
+
+    #[test]
+    fn the_strumming_patterns_are_read_stroke_by_stroke() {
+        let song = strummed(serde_json::json!([
+            { "part": "Verse", "denuminator": 8, "is_triplet": 0,
+              "measures": strokes(&[1, 202, 3, 101, 203, 103, 2, 102]) },
+            { "part": " Chorus\n", "denuminator": 16, "is_triplet": 0,
+              "measures": strokes(&[1, 201, 202, 101]) },
+            { "part": "Bridge", "denuminator": 4, "is_triplet": false,
+              "measures": [1, 101] },
+        ]));
+        let read: Vec<_> = song
+            .strumming
+            .iter()
+            .map(|s| (s.label.as_str(), s.pattern.as_str(), s.sixteenths))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                // An accent is a plain stroke, a muted one a chuck, a pause
+                // and a rest are both a stroke left out.
+                ("Verse", "D-DU-Uxx", false),
+                ("Chorus", "Dx-U", true),
+                // Quarter notes are eighths with a skip after each.
+                ("Bridge", "D-U-", false),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_main_strumming_pattern_goes_first_and_unlabelled() {
+        let song = strummed(serde_json::json!([
+            { "part": "Chorus", "denuminator": 8, "is_triplet": 0, "measures": strokes(&[1, 101]) },
+            { "part": "Whole Song", "denuminator": 8, "is_triplet": 0, "measures": strokes(&[1, 202]) },
+        ]));
+        let labels: Vec<_> = song.strumming.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(labels, ["", "Chorus"]);
+
+        // A pattern on its own is the main one, whatever the site calls it.
+        let song = strummed(serde_json::json!([
+            { "part": "Verse", "denuminator": 8, "is_triplet": 0, "measures": strokes(&[1, 101]) },
+        ]));
+        assert_eq!(song.strumming[0].label, "");
+    }
+
+    #[test]
+    fn a_strumming_pattern_no_strum_can_draw_is_only_mentioned() {
+        let song = strummed(serde_json::json!([
+            { "part": "Verse", "denuminator": 8, "is_triplet": 1, "measures": strokes(&[1, 202, 101]) },
+            { "part": "", "denuminator": 8, "is_triplet": 0, "measures": strokes(&[1, 999]) },
+        ]));
+        assert!(song.strumming.is_empty());
+        let notes: Vec<_> = song
+            .extra
+            .iter()
+            .filter(|(label, _)| label == "Strumming")
+            .map(|(_, note)| note.as_str())
+            .collect();
+        assert_eq!(
+            notes,
+            ["Verse in triplets", "a pattern with strokes not read"]
+        );
     }
 }

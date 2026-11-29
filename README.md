@@ -59,7 +59,8 @@ it, so it is never left half written.
 - **The prelude's keys in the songbook's order**: what the large book
   prints first, in the order it prints it (`by`; `ori`, `tun`, `tem` from
   the box at the top right; `met`, `cap`), then `lang`, `key`, `tags`,
-  `src`, any other key, `pap`, and `chr` last. A key commented out
+  `src`, any other key, `pap`, then `chr` and `str` (chord diagrams and
+  strumming patterns, over several lines) last. A key commented out
   (`% cap={},`) and a value over several lines move whole; a key that
   lost its place at the end gets its comma. A prelude with a line that is
   no one key (a remark, a blank line, two keys on a line) is left alone.
@@ -418,7 +419,7 @@ know it failed.
 | `akordy.kytary.cz` | capo, language |
 | `pisnicky-akordy.cz` | key |
 | `blivnik.cz` | capo, chord diagrams, the date the sheet was added, the writer's remark |
-| `ultimate-guitar.com` | key, capo, tuning, a tempo or time signature the tabber's remark names, the remark itself |
+| `ultimate-guitar.com` | key, capo, tuning, strumming patterns, a tempo or time signature the tabber's remark names, the remark itself |
 | `guitartuna.com` | key, tempo, time signature, tuning, capo |
 
 A site that says the song needs no capo (kytary's "pražec 0", blivnik's
@@ -441,7 +442,19 @@ scripts, not in the HTML, so the parser reads it from there. The capo, the
 tuning and the key are kept beside the sheet rather than in it — the site
 prints them in the header above it, and a tab whose remark never mentions a
 capo is played with one all the same — so the header is read first and the
-tabber's remark only fills in what it left out. It also turns away
+tabber's remark only fills in what it left out.
+
+The strumming patterns the site draws above the sheet are in the same blob,
+a number a stroke, and become the song's `str` key, one
+`\strum{label}{pattern}` each. The site has more strokes than `\strum`
+draws (`D`, `U`, `x`, `-`): an accented stroke is written plain, a muted
+stroke and a palm-muted strum as `x`, a pause and a rest as `-`. The main
+pattern (the only one, or the one the site calls "Whole Song") goes first
+and without a label, the way the book prints it. A pattern in triplets has
+no `\strum`, so the draft only mentions it, `% strumming={Chorus in
+triplets},`.
+
+Ultimate Guitar also turns away
 anything that does not look like a browser, which is why pages are fetched with
 the headers one sends, a cookie jar and a couple of retries (50 seconds in
 all, so that a program running the tool hears why before it gives up on
@@ -539,7 +552,10 @@ The header is only read when the first line is underlined with `===` or
 followed by metadata. Every `Label: value` line in that block is kept: the
 labels the song model knows (`title`, `artist`, `key`, `tempo`, `meter` or
 `time signature`, `tuning`, `capo`, `language`, `source`, plus Czech
-equivalents) fill in its fields, the
+equivalents) fill in its fields; a `Strumming:` line is a pattern of
+`D U x -` (`Strumming: D-DU-UDU`), a part's with its name before an `=`
+and sixteenths marked `[16]` (`Strumming: Chorus = [16] D-DUD-DU-UD--UDU`),
+and becomes `\strum` in LaTeX; the
 rest (`Year`, `Album`, `Writers`, ...) are carried through to the output — as
 commented-out keys in LaTeX.
 

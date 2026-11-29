@@ -134,6 +134,10 @@ project file under `projects/`. One song per file.
     chr={
         \gtab{F\shrp dim7}{2:(123131):123141}
     },
+    str={
+        \strum{}{D-DU-UDU},
+        \strum{R}{DUDUDUDU},
+    },
 ]
 ```
 
@@ -141,9 +145,16 @@ project file under `projects/`. One song per file.
   the order it prints it (`by` beside the title; `ori`, `tun`, `tem` in
   the box at the top right; `met` and `cap` at the start of the song),
   then what prints nothing (`lang`, `key`, `tags`, `src`, any other key,
-  `pap`), and `chr` last, since it runs over several lines. A key
-  commented out keeps its place. The printer writes this order and `tidy`
-  restores it (`prelude_rank` in `src/tex/mod.rs`).
+  `pap`), and `chr` and then `str` last, since they run over several
+  lines (the box prints the strumming patterns under the chord
+  diagrams). A key commented out keeps its place. The printer writes this
+  order and `tidy` restores it (`prelude_rank` in `src/tex/mod.rs`).
+- **`str`** holds the strumming patterns, one `\strum{label}{pattern}` a
+  line, the main one first with an empty label (it prints
+  **Strumming:**), a label without its colon. A pattern is a whole number
+  of bars of `met` (8 strokes in 4/4, `\strum[16]` for sixteenths). The
+  converter fills it from Ultimate Guitar (`Song::strumming`), and from a
+  text file's `Strumming:` lines; elsewhere it is written by hand.
 - **`lang`** is always set (`czech`, `slovak`, `english`, …). It picks the
   hyphenation and the chord naming: Czech and Slovak songs use **H** for B
   natural and **B** for B flat, everything else uses English names.

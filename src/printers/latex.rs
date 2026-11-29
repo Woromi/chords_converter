@@ -1,4 +1,6 @@
 use super::SongPrinter;
+#[cfg(test)]
+use crate::models::Strum;
 use crate::models::{Chord, Line, Part, PartType, Song};
 use crate::parsers::text::{is_unsung, tokenize};
 use std::io::Write;
@@ -49,13 +51,37 @@ impl SongPrinter for LatexPrinter {
                 one_line(&escape(value))
             )?;
         }
-        // The papers the song fits, last of what the printer writes (only
-        // `chr` goes after it, and a person writes that). It is
+        // The papers the song fits, last of the keys the printer always
+        // writes (`chr`, which a person writes, and `str` go after it). It is
         // measured, never guessed (`checkpaper.py --measure … --write`),
         // which fills this key in. It is a key, not a comment: the script
         // would write its answer into `% pap={},` and leave it commented
         // out. Empty, it says what is true of a draft: checked on nothing.
         writeln!(writer, "    pap={{}},")?;
+        // The strumming patterns, last as the box prints them, set the way
+        // `tidy` (and latexindent) sets a value over several lines. The
+        // pattern is strokes alone (`Strum::read`); the label is page text,
+        // so it is escaped, a brace in it included.
+        if !song.strumming.is_empty() {
+            writeln!(writer, "    str={{")?;
+            for strum in &song.strumming {
+                if !strum
+                    .pattern
+                    .chars()
+                    .all(|c| matches!(c, 'D' | 'U' | 'x' | '-'))
+                {
+                    continue;
+                }
+                writeln!(
+                    writer,
+                    "            \\strum{}{{{}}}{{{}}},",
+                    if strum.sixteenths { "[16]" } else { "" },
+                    one_line(&escape(&strum.label)),
+                    strum.pattern
+                )?;
+            }
+            writeln!(writer, "        }},")?;
+        }
         writeln!(writer, "]")?;
         writeln!(writer)?;
 
@@ -751,6 +777,7 @@ mod tests {
             tuning: None,
             capo,
             extra: Vec::new(),
+            strumming: Vec::new(),
             parts: Vec::new(),
         }
     }
@@ -800,6 +827,50 @@ mod tests {
         for line in out.lines().filter(|l| l.contains("directlua")) {
             assert!(line.trim_start().starts_with('%'), "{line:?} in\n{out}");
         }
+    }
+
+    #[test]
+    fn strumming_patterns_close_the_prelude() {
+        let mut song = song(None, None);
+        song.strumming = vec![
+            Strum::read("", "D-DU-UDU").unwrap(),
+            Strum::read("Chorus & bridge", "[16] D-DUD-DU-UD--UDU").unwrap(),
+        ];
+        let out = header(&song);
+        assert!(
+            out.contains(
+                "    pap={},\n    str={\n            \\strum{}{D-DU-UDU},\n            \\strum[16]{Chorus \\& bridge}{D-DUD-DU-UD--UDU},\n        },\n]\n"
+            ),
+            "{out}"
+        );
+        // Set the way tidy sets it: tidy has nothing to change.
+        assert!(crate::tex::tidy::tidy(&out).1.is_empty());
+    }
+
+    #[test]
+    fn a_strumming_label_cannot_carry_latex() {
+        let mut song = song(None, None);
+        song.strumming = vec![Strum {
+            label: "}{D}\\directlua{x}\n\\endsong".to_string(),
+            pattern: "DU".to_string(),
+            sixteenths: false,
+        }];
+        let out = header(&song);
+        // Every brace of the label escaped, on the one line.
+        assert!(
+            out.contains(
+                "\n            \\strum{\\}\\{D\\}\\textbackslash{}directlua\\{x\\} \\textbackslash{}endsong}{DU},\n"
+            ),
+            "{out}"
+        );
+
+        // A pattern of anything but strokes is not written at all.
+        song.strumming[0] = Strum {
+            label: String::new(),
+            pattern: "D}\\directlua{x}".to_string(),
+            sixteenths: false,
+        };
+        assert!(!header(&song).contains("directlua"));
     }
 
     #[test]

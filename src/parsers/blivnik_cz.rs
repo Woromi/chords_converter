@@ -78,6 +78,7 @@ impl SongParser for BlivnikCzParser {
             tuning: None,   // Not provided by the site.
             capo: head.capo,
             extra,
+            strumming: Vec::new(),
             parts: parse_body(&sheet),
         }
     }
