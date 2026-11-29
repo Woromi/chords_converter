@@ -1896,7 +1896,9 @@ fn smaller_type(text: &str, scan: &Scan, infos: &[PartInfo]) -> Vec<Proposal> {
 /// other `\\iflargepaper\\multivoiceinline\\fi` (a plain
 /// `\\multivoiceinline` would bring it back on A5 too). The lines get
 /// longer, so it is offered only once A4 is typeset with it and no line
-/// came out too wide (`checked_papers`).
+/// came out too wide (`checked_papers`). Nor is it offered when a second
+/// voice sits inside a word (`splits_a_word`): stacked, `count` over `Five`
+/// followed by `down` reads as one word, inline it is `count (Five) down`.
 fn second_voice_inline(text: &str, scan: &Scan, infos: &[PartInfo]) -> Vec<Proposal> {
     let codes: Vec<&str> = text.lines().map(code_of).collect();
     if codes
@@ -1914,7 +1916,11 @@ fn second_voice_inline(text: &str, scan: &Scan, infos: &[PartInfo]) -> Vec<Propo
         for raw in text[body].split_inclusive('\n') {
             let line = line_at(text, at);
             at += raw.len();
-            if second_voices(code_of(raw)) {
+            let code = code_of(raw);
+            if splits_a_word(code) {
+                return Vec::new();
+            }
+            if second_voices(code) {
                 lines.push((line, line));
                 choruses |= info.part.kind == "chorus";
             }
@@ -1990,6 +1996,54 @@ fn second_voices(code: &str) -> bool {
             return true;
         }
         rest = &rest[second..];
+    }
+    false
+}
+
+/// Whether printing this line's second voices inline would cut a word in
+/// two. Inline, `\\multivoice{main}{second}` prints `main (second)` right
+/// where it stands, so the parenthesis lands inside a word when a letter
+/// follows the group (`{\\multivoice{count}{Five,}}down`), chords and
+/// braces aside, since they print nothing on the lyric line. A second
+/// voice written in two abutting groups is one word cut the same way
+/// (`{\\multivoice{Con}{Li}}{\\multivoice{trol}{ftoff}}`). A group whose
+/// second voice is empty prints no parenthesis and cuts nothing.
+fn splits_a_word(code: &str) -> bool {
+    let mut rest = code;
+    while let Some(at) = rest.find("\\multivoice{") {
+        rest = &rest[at + "\\multivoice".len()..];
+        let Some(main) = group_end(rest) else {
+            return false;
+        };
+        rest = &rest[main..];
+        if !rest.starts_with('{') {
+            continue;
+        }
+        let Some(second) = group_end(rest) else {
+            return false;
+        };
+        let voiced = !rest[1..second - 1].trim().is_empty();
+        rest = &rest[second..];
+        if !voiced {
+            continue;
+        }
+        // What prints next on the lyric line: skip braces and chords.
+        let mut next = rest;
+        loop {
+            if let Some(after) = next.strip_prefix(['{', '}']) {
+                next = after;
+            } else if let Some(chord) = next.strip_prefix("\\[") {
+                match chord.find(']') {
+                    Some(end) => next = &chord[end + 1..],
+                    None => break,
+                }
+            } else {
+                break;
+            }
+        }
+        if next.starts_with(char::is_alphanumeric) || next.starts_with("\\multivoice{") {
+            return true;
+        }
     }
     false
 }
@@ -2703,6 +2757,32 @@ mod tests {
         for done in ["\\multivoiceinline", "\\multivoiceoff"] {
             let text = text.replace("\\beginverse", &format!("{done}\n\\beginverse"));
             assert!(find(&text).is_none(), "{done}");
+        }
+    }
+
+    #[test]
+    fn the_second_voice_stays_stacked_where_inline_would_cut_a_word() {
+        let find = |lines: &[&str]| {
+            proposals(&song(&part("\\beginverse", lines)))
+                .into_iter()
+                .find(|p| p.kind == "multivoiceinline")
+        };
+        // Ends of words, or a voice that prints nothing: inline reads fine.
+        assert!(
+            find(&[
+                "Půjdu do{\\multivoice{mů}{hej,}} \\[G]sám",
+                "\\[C]{\\multivoice{}{hou}} a {\\multivoice{cesta}{hej}}, já",
+                "do{\\multivoice{mů}{}}cesta",
+            ])
+            .is_some()
+        );
+        // A letter after the group, chords and braces aside: the word is cut.
+        for cut in [
+            "Půjdu {\\multivoice{do}{hej,}}mů",
+            "Půjdu {\\multivoice{do}{hej,}}\\[G]{mů}",
+            "Půjdu {\\multivoice{}{he}}{\\multivoice{domů}{j}}",
+        ] {
+            assert!(find(&["\\[C]Ráno vstanu", cut]).is_none(), "{cut}");
         }
     }
 

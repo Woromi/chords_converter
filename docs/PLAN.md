@@ -190,8 +190,10 @@ part of the identical-output check `\insertchorus` has.
          taken, the song tidied and measured again, until it fits the
          `--fit` paper (A5 by default). Stops before a last resort unless
          `--last-resort`; a song it cannot fit is left as it was. Once it
-         fits, a change a later one as readable made unnecessary is left
-         out (the song made again without it, the changes found by kind
+         fits, a change a later one made unnecessary is left
+         out, however readable (it was only when the later ones read as
+         well, until a song came out with the second voice inline that
+         the hidden chords after it had made unnecessary) (the song made again without it, the changes found by kind
          and part). Checked on eight songbook songs with their hand-placed
          `\chordsoffonsmallpage` taken out. It showed a corner: a part
          hiding its last lines inside could not be hidden whole any more,

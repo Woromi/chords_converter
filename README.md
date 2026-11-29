@@ -212,7 +212,10 @@ Song.tex
   that switch made `\multivoiceinline`. The lines get longer, so it is
   offered only with `--measure`, once A4 is typeset with it and no line
   came out too wide and no page was added (California Dreamin' is
-  refused: two lines would wrap).
+  refused: two lines would wrap). Nor is it offered when a second voice
+  sits inside a word, a letter right after the group
+  (`{\multivoice{count}{five}}down`): stacked it reads as one word,
+  inline it would be `count (five)down`.
 
   Where chords go off counts too. A part without chords is read with the
   chords of the nearest part before it that shows the same ones, so it
@@ -310,8 +313,9 @@ Song.tex
     smaller type after (20), as the song spec orders the levers.
   - Once the song fits, each change but the last is tried **left out**,
     the song made again without it: one a later change made unnecessary
-    goes, but only when the changes after it read as well, so chords
-    hidden are never given back for a smaller type that would fit alone.
+    goes, however readable, so only the changes the paper needs stay
+    (the second voice inline taken first goes again when the chords
+    hidden after it fit alone).
   - **All or nothing**: a song it cannot fit is left as it was, and the
     changes it tried are listed as `tried, not made:`. Chords hidden
     without the song fitting cost the reader and buy nothing.

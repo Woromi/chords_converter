@@ -990,10 +990,12 @@ fn fit_state(
 ///
 /// Once the song fits, each change but the last is tried left out, latest
 /// first: the song made again from the start without it, by the same
-/// changes found afresh. One a later change made unnecessary goes, so the
-/// song keeps as much of itself as the paper allows, but only when the
-/// changes after it read as well (score as high or higher): a chorus
-/// reminder is not given back for a smaller type that would fit alone.
+/// changes found afresh. One a later change made unnecessary goes, however
+/// readable it is, so the song keeps as much of itself as the paper
+/// allows: the second voice taken inline first and hidden chords taken
+/// after it, when the hidden chords fit alone, leave the voice stacked.
+/// Leaving a change out adds nothing in its place, the later changes are
+/// there either way.
 fn shrink_to_fit(
     original: &str,
     paper: &str,
@@ -1045,15 +1047,6 @@ fn shrink_to_fit(
 
     if stopped == Stopped::Fits && steps.len() > 1 {
         for left_out in (0..steps.len() - 1).rev() {
-            // Never a change traded for a less readable one: the smaller
-            // type alone may fit, but the chords hidden before it read
-            // better.
-            if steps[left_out + 1..]
-                .iter()
-                .any(|later| later.score < steps[left_out].score)
-            {
-                continue;
-            }
             let mut fewer = steps.clone();
             fewer.remove(left_out);
             let Some((again, made)) = replay(original, &fewer)? else {
@@ -2314,14 +2307,13 @@ mod tests {
     }
 
     #[test]
-    fn a_readable_change_is_not_given_back_for_a_smaller_type() {
-        // The smaller type alone would fit 20 lines of small paper here,
-        // but the chords hidden before it read better: they stay.
+    fn a_change_the_later_ones_made_unnecessary_is_given_back() {
+        // The chords hidden before the smaller type read better than it,
+        // but the smaller type is needed anyway, and with the lines joined
+        // it fits 20 lines of small paper alone: only what is needed stays.
         let fitted = shrink_to_fit(PAPER_BOATS, "a5", true, &mut lines_per_page(26, 20)).unwrap();
         assert_eq!(fitted.stopped, Stopped::Fits);
-        let kinds = kinds(&fitted);
-        assert_eq!(kinds.last(), Some(&"smalleronsmallpage"));
-        assert!(kinds.len() > 2, "{kinds:?}");
+        assert_eq!(kinds(&fitted), ["joinlines", "smalleronsmallpage"]);
     }
 
     #[test]
