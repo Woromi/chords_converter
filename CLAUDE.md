@@ -118,6 +118,13 @@ Project tooling in `.claude/`:
 no spaces (`KarelKryl/BratrickuZavirejVratka.tex`). It is `\input` from a
 project file under `projects/`. One song per file.
 
+A song credited to several artists lists them all in `by`, separated by
+commas alone (`by={Nick Cave, Kylie Minogue}`), and goes in one folder: the
+main artist's (`NickCave/`, and `AgFlek/` for `by={Vlasta Redl, AG\ Flek}`),
+or the folder a duo has of its own, the surnames together
+(`SuchySlitr/` for `by={Jiří Suchý, Jiří Šlitr}`, `VoskovecWerich/`). The
+converter writes the commas; ZubuvZpevnikar asks which folder on import.
+
 ## The prelude
 
 ```latex

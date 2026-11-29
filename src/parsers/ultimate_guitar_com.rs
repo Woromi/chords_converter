@@ -238,9 +238,12 @@ fn says_no_capo(html_content: &str) -> bool {
 ///
 /// `tab.artist_name` names one artist only — whoever's page the tab is filed
 /// under — so a song written or sung by several lost all but the first of
-/// them. The header lists them all, each entry carrying the separator that
-/// goes in front of it, which is what makes a credit read "A, B & C" rather
-/// than a list in one punctuation mark.
+/// them. The header lists them all. Each entry carries the separator the
+/// site prints in front of it ("A, B & C"), but the songbook lists the
+/// artists of a song one way, `by={A, B, C}`, and ZubuvZpevnikar splits
+/// the credit at those commas to offer the folders it may go in (the main
+/// artist's, or a duo's), so they are joined with commas whatever the site
+/// prints.
 fn credited_artists(data: Option<&Value>) -> Option<String> {
     const PATHS: [&str; 2] = ["/headerMeta/artists", "/tab_view/headerMeta/artists"];
 
@@ -258,13 +261,7 @@ fn credited_artists(data: Option<&Value>) -> Option<String> {
         let Some(name) = name else { continue };
 
         if !credit.is_empty() {
-            credit.push_str(
-                artist
-                    .get("separator")
-                    .and_then(Value::as_str)
-                    .filter(|separator| !separator.is_empty())
-                    .unwrap_or(", "),
-            );
+            credit.push_str(", ");
         }
         credit.push_str(name);
     }
@@ -612,13 +609,14 @@ mod tests {
             "tab_view": { "wiki_tab": { "content": "[Verse]\r\n[tab][ch]C[/ch]\r\nand away we go[/tab]" } },
         })));
 
-        assert_eq!(song.artist, "Glen Hansard & Mark\u{e9}ta Irglov\u{e1}");
+        assert_eq!(song.artist, "Glen Hansard, Mark\u{e9}ta Irglov\u{e1}");
     }
 
-    /// Each artist carries the separator that goes in front of them, which is
-    /// what sets a credit of three apart from a list in one comma.
+    /// Each artist carries the separator the site prints in front of them,
+    /// but the songbook lists artists with commas alone, which is where the
+    /// app splits the credit into the folders it offers.
     #[test]
-    fn the_credit_is_punctuated_the_way_the_site_punctuates_it() {
+    fn the_artists_are_listed_with_commas_whatever_the_site_prints() {
         let song = parse_page(&page_of(serde_json::json!({
             "headerMeta": { "artists": [
                 { "separator": ", ", "name": "One" },
@@ -629,7 +627,7 @@ mod tests {
             "tab_view": { "wiki_tab": { "content": "[Verse]\r\n[tab][ch]C[/ch]\r\nand away we go[/tab]" } },
         })));
 
-        assert_eq!(song.artist, "One, Two & Three");
+        assert_eq!(song.artist, "One, Two, Three");
     }
 
     /// A page that prints no header of its own still has the artist its tab is

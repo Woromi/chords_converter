@@ -447,7 +447,9 @@ scripts, not in the HTML, so the parser reads it from there. The capo, the
 tuning and the key are kept beside the sheet rather than in it — the site
 prints them in the header above it, and a tab whose remark never mentions a
 capo is played with one all the same — so the header is read first and the
-tabber's remark only fills in what it left out.
+tabber's remark only fills in what it left out. A song credited to several
+artists gets them all, listed with commas whatever the site writes between
+them (`by={Jan Novák, Petr Svoboda}`), as the songbook lists them.
 
 The strumming patterns the site draws above the sheet are in the same blob,
 a number a stroke, and become the song's `str` key, one
