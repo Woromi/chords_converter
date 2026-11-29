@@ -227,7 +227,10 @@ part of the identical-output check `\insertchorus` has.
          `\insertchorus` → `shrink`: `\insertchorus*` for each.
    - [x] Spreading is a preference, not a rule (0.9.0, the user): a change
          leaving a plain part with no chorded neighbour is offered as the
-         last resort (30), down to chords on the first of a kind alone;
+         last resort (30), down to chords on the first of a kind alone
+         (later poor, 35, below the spread-out changes' 40: the user, on
+         Space Oddity's third verse; only the smaller type is a last
+         resort);
          `apply` no longer refuses it. `--fit a5` on a song that doesn't
          fit A4 lists the small-paper changes (smaller type too) after the
          every-paper ones instead of hiding them.

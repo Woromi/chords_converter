@@ -256,8 +256,9 @@ site's label: the refrain of She's Always A Woman came from the site as a
   always shows its chords.** Spread the chorded verses evenly, so every plain
   verse has a chorded one next to it. Only when nothing else makes the song
   fit may more go plain, down to chords on the first of each part alone
-  (the last resort). Both switches also work mid-part, on a
-  line of their own (`\chordson` turns chords back on).
+  (poor, but not a last resort; that is the smaller type alone). Both
+  switches also work mid-part, on a line of their own (`\chordson` turns
+  chords back on).
 - **Setup for a whole part goes on its opening line**, right after
   `\beginverse` (or `\beginchorus[2]`, …): `\chordsoff`,
   `\chordsoffonsmallpage`, `\memorize`, `\replay`, `\usechords{…}`,

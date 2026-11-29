@@ -915,8 +915,8 @@ enum Stopped {
     Fits,
     /// No change is left that helps.
     NothingLeft,
-    /// Only a last resort is left (a smaller type, chords on the first part
-    /// of a kind alone), and `--last-resort` did not allow it: this one.
+    /// Only a last resort is left (the smaller type), and `--last-resort`
+    /// did not allow it: this one.
     LastResort(Step),
 }
 
@@ -1304,9 +1304,8 @@ shrink --apply fits the song itself: it takes the first proposal, tidies
 and measures the song again, until it fits the --fit paper (a5 unless
 given; A5 means A4 as well). Line-lengthening changes and joined lines are
 taken once typesetting shows no line too wide. It stops before a last
-resort (a smaller type, chords on the first part of a kind alone) unless
---last-resort allows it. Once it fits, a change made unnecessary by a later
-one as readable is left out. A song it cannot fit is left as it was, and
+resort (a smaller type) unless --last-resort allows it. Once it fits, a
+change made unnecessary by a later one is left out. A song it cannot fit is left as it was, and
 the changes tried are listed. Each change is listed on stderr as
 <file>:<line>: <description>; --json prints the outcome on stdout.
 join offers every two lines of each part of a kind joined into one, where

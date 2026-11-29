@@ -279,12 +279,14 @@ Song.tex
   for a chorus reminder several times in a row, with only empty lines
   between (the same `\insertchorus*`, number and setup alike):
   `\insertchorus* \rep{2}`, also kind `rep`. 9 songbook songs.
-- **Chords stay spread out, until the last resort.** The first part of a
+- **Chords stay spread out where they can.** The first part of a
   kind always keeps its chords, and a part that loses them should still
   have a chorded neighbour of its kind, on each paper. A change that leaves
   one without is still offered, since a song that fits no other way may
-  keep chords on the first part alone, but it is graded last resort (30),
-  above a smaller type only.
+  keep chords on the first part alone. It is graded poor (35), below
+  every change that keeps chords spread out (40 at the least) and above
+  a smaller type, but not a last resort: `shrink --apply` takes it
+  without `--last-resort`.
 - **`--measure`** typesets the song with the songbook's own
   `checkpaper.py` (the reference measurement, not imitated) and says
   how many pages it takes and which lines are too wide. A song fits when it
@@ -308,10 +310,10 @@ Song.tex
   wide, which `shrink` alone leaves to `join`. Every step is measured,
   since a measurement tells the pages, not by how much a song overflows:
   a few seconds a step.
-  - It stops before a **last resort** (a smaller type, or a part left
-    without chords and no neighbour of its kind with them) and names it;
-    `--last-resort` lets it go on, the hidden chords first (30), the
-    smaller type after (20), as the song spec orders the levers.
+  - It stops before a **last resort**, the smaller type (20), and names
+    it; `--last-resort` lets it go on. Chords hidden down to the first
+    part of a kind alone (35) come before it, as the song spec orders the
+    levers.
   - Once the song fits, each change but the last is tried **left out**,
     the song made again without it: one a later change made unnecessary
     goes, however readable, so only the changes the paper needs stay

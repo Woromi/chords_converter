@@ -110,13 +110,15 @@ const SECOND_VOICE_INLINE: u8 = 85;
 const PER_LINE_AWAY: u8 = 2;
 /// A part's chords that cannot be found at all: worse than any distance.
 const FAR: usize = 1000;
-/// A part without chords and no neighbour of its kind with them: the last
-/// resort, down to chords on the first of a kind alone (the user), above a
-/// smaller type only.
-const UNSPREAD: u8 = 30;
-/// The lowest a change that keeps chords spread out goes: still "poor",
-/// never "last resort".
-const POOR: u8 = 35;
+/// A part without chords and no neighbour of its kind with them, down to
+/// chords on the first of a kind alone: "poor", below every change that
+/// keeps chords spread out, but not a last resort (the user: Space
+/// Oddity's third verse without chords, the first alone keeping them, is
+/// a poor song, not a desperate one). Only a smaller type is that.
+const UNSPREAD: u8 = 35;
+/// The lowest a change that keeps chords spread out goes: still above one
+/// that does not.
+const POOR: u8 = 40;
 /// Taken off, at most, for a change on the first part that can take it,
 /// less further on, so the words and chords stay towards the beginning.
 /// Small enough that the place never changes a grade on its own.
@@ -614,7 +616,7 @@ fn chords_off_of_kind(
         /// Per part it changes: the part and its new switch.
         changes: Vec<(usize, Chords)>,
         /// Whether it leaves a part without chords and no neighbour of its
-        /// kind with them: allowed, but only as the last resort.
+        /// kind with them: allowed, but after every change that does not.
         unspread: bool,
     }
     let small_before = hidden_small(current);
@@ -730,16 +732,16 @@ fn chords_off_of_kind(
                 1 => " (1 line away)".to_string(),
                 n => format!(" ({n} lines away)"),
             };
-            let last_resort = if layout.unspread {
+            let stranded = if layout.unspread {
                 format!(
-                    "; it leaves a {} without chords and none beside it with them: the last resort",
+                    "; it leaves a {} without chords and none beside it with them",
                     part_name(kind)
                 )
             } else {
                 String::new()
             };
             format!(
-                "{} repeats the chords of {}{away}: \\{word}{last_resort}",
+                "{} repeats the chords of {}{away}: \\{word}{stranded}",
                 names.parts[j], names.parts[q],
             )
         } else {
@@ -2321,10 +2323,10 @@ mod tests {
     }
 
     #[test]
-    fn leaving_a_part_without_a_chorded_neighbour_is_the_last_resort() {
+    fn leaving_a_part_without_a_chorded_neighbour_is_poor_not_a_last_resort() {
         // Four verses on one progression, the 2nd and 3rd plain: the 4th
-        // may go plain too, chords on the first alone, but only as the
-        // last resort (the user), on every paper and on small paper.
+        // may go plain too, chords on the first alone. That is poor, but
+        // not a last resort (the user), on every paper and on small paper.
         let text = song(
             &[
                 part("\\beginverse", &V),
@@ -2334,17 +2336,18 @@ mod tests {
             ]
             .concat(),
         );
-        assert_eq!(grade_of(&text, "chordsoff@20"), "last resort");
-        assert_eq!(grade_of(&text, "chordsoffonsmallpage@20"), "last resort");
-        let p = proposals(&text)
-            .into_iter()
-            .find(|p| p.id == "chordsoff@20")
-            .unwrap();
+        assert_eq!(grade_of(&text, "chordsoff@20"), "poor");
+        assert_eq!(grade_of(&text, "chordsoffonsmallpage@20"), "poor");
+        let all = proposals(&text);
+        let p = all.iter().find(|p| p.id == "chordsoff@20").unwrap();
         assert!(
-            p.description.ends_with("the last resort"),
+            p.description
+                .ends_with("it leaves a verse without chords and none beside it with them"),
             "{}",
             p.description
         );
+        // Below every change keeping chords spread out, however far away.
+        assert!(p.score < POOR);
         // Above a smaller type, which is the very last.
         let order: Vec<String> = ids(&text);
         let at = |id: &str| order.iter().position(|i| i == id).unwrap();
@@ -2366,7 +2369,7 @@ mod tests {
     }
 
     #[test]
-    fn stranding_a_neighbour_already_plain_is_the_last_resort() {
+    fn stranding_a_neighbour_already_plain_is_poor() {
         // Verse 3 is plain and leans on verse 2; hiding verse 2's chords
         // leaves verse 3 without a chorded neighbour.
         let text = song(
@@ -2377,7 +2380,10 @@ mod tests {
             ]
             .concat(),
         );
-        assert_eq!(grade_of(&text, "chordsoff@10"), "last resort");
+        assert_eq!(grade_of(&text, "chordsoff@10"), "poor");
+        let all = proposals(&text);
+        let p = all.iter().find(|p| p.id == "chordsoff@10").unwrap();
+        assert_eq!(p.score, UNSPREAD);
     }
 
     #[test]
@@ -2397,8 +2403,15 @@ mod tests {
             ]
             .concat(),
         );
-        assert_ne!(grade_of(&text, "chordsoff@30"), "last resort");
-        assert_eq!(grade_of(&text, "chordsoff@25"), "last resort");
+        let score = |id: &str| {
+            proposals(&text)
+                .into_iter()
+                .find(|p| p.id == id)
+                .unwrap()
+                .score
+        };
+        assert!(score("chordsoff@30") >= POOR);
+        assert_eq!(score("chordsoff@25"), UNSPREAD);
     }
 
     #[test]
