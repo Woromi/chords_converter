@@ -1252,6 +1252,12 @@ fn joined_lines(
             lines_of.push((part, sung, marks, switches));
         }
 
+        // A part of one line has nothing to pair and stays as it is (a
+        // closing hum), so it does not hold the other parts of its kind to
+        // its odd count.
+        if lines_of.iter().any(|(_, sung, _, _)| sung.len() > 1) {
+            lines_of.retain(|(_, sung, _, _)| sung.len() > 1);
+        }
         let mut counts: Vec<usize> = lines_of.iter().map(|(_, sung, _, _)| sung.len()).collect();
         counts.sort();
         counts.dedup();
@@ -2352,7 +2358,21 @@ fn part_name(kind: &str) -> String {
         "verse" | "chorus" | "bridge" | "intro" | "outro" | "interlude" => kind.to_string(),
         "prechorus" => "pre-chorus".to_string(),
         "instrumental" => "instrumental part".to_string(),
-        _ => format!("\\begin{kind} part"),
+        _ => {
+            // A song's own variant of a part (`\\newSongPartType{verseB}{B:}`,
+            // a second kind of verse) is named as one: "verse B".
+            let split = kind
+                .char_indices()
+                .find(|(_, c)| c.is_ascii_uppercase() || c.is_ascii_digit())
+                .map(|(at, _)| at);
+            let known = |base: &str| !part_name(base).starts_with('\\');
+            match split {
+                Some(at) if at > 0 && known(&kind[..at]) => {
+                    format!("{} {}", part_name(&kind[..at]), &kind[at..])
+                }
+                _ => format!("\\begin{kind} part"),
+            }
+        }
     }
 }
 
@@ -3087,6 +3107,34 @@ mod tests {
         assert!(p.lengthens(Some(6), false));
         assert!(!p.lengthens(Some(3), false));
         assert!(!p.lengthens(None, true));
+    }
+
+    #[test]
+    fn a_songs_own_kind_of_verse_is_named_as_one() {
+        assert_eq!(part_name("verseB"), "verse B");
+        assert_eq!(part_name("chorus2*"), "chorus 2");
+        assert_eq!(part_name("guitarSolo"), "\\beginguitarSolo part");
+        assert_eq!(part_name("solo"), "\\beginsolo part");
+    }
+
+    #[test]
+    fn a_part_of_one_line_does_not_stop_the_others_joining() {
+        // A closing hum of one line, without chords, among verses of four.
+        let text = song(
+            &[
+                part("\\beginverse", &[V[0], V[1], W[0], W[1]]),
+                part("\\beginverse", &[W[0], W[1], V[0], V[1]]),
+                part("\\beginverse\\chordsoff", &["Hmm..."]),
+            ]
+            .concat(),
+        );
+        let p = join_of(&text, "verse").expect("joined");
+        let out = apply(&text, &[&p]).unwrap();
+        assert!(
+            out.contains("\\beginverse\\chordsoff\n    Hmm...\n\\endverse"),
+            "{out}"
+        );
+        assert!(unjoinable(&text).is_empty());
     }
 
     #[test]
