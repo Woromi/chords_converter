@@ -177,7 +177,10 @@ Song.tex
   chords, since the reminder prints none), `\chordsoff` on a part that
   repeats the chords of an earlier one: the same chords, `\nochord` aside,
   or the start of them for a part cut short (a last chorus of three
-  lines). Once A4 fits, the changes act on small paper only:
+  lines). A part replaying its chords with `^` plays the ones its type
+  memorised (the first part of the type with chords, or a later one
+  saying `\memorize`), and plays them all when it has as many `^` as they
+  are chords, so its chords can be hidden too. Once A4 fits, the changes act on small paper only:
   `\strummingoffonsmallpage` for a song with strumming patterns (A5 prints
   them a row each under the capo note), `\chordsoffonsmallpage`, then
   `\smalleronsmallpage` as the last resort.

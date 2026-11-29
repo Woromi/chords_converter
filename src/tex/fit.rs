@@ -245,6 +245,12 @@ struct PartInfo<'a> {
     /// A part hiding its chords inside where its lines repeat its first
     /// ones (`inside`) still shows them all, so it keeps them.
     chords: Option<Vec<String>>,
+    /// How many chords it replays (`^`), when that is all it plays: no
+    /// chord of its own and no switch inside.
+    carets: Option<usize>,
+    /// The chords those `^` play, read from the part of its kind that
+    /// memorised them (`replays`), when they are as many as it has.
+    replayed: Option<Vec<String>>,
     /// Whether it hides its chords inside, on a line of its own.
     mid_switch: bool,
     /// That switch, when it is the part's one and the lines after it repeat
@@ -271,6 +277,9 @@ fn info<'a>(text: &str, part: &'a PartSpan) -> PartInfo<'a> {
 
     let mut chords = Vec::new();
     let mut replayed = false;
+    // Replayed for another reason than its `^` alone.
+    let mut tangled = false;
+    let mut carets = 0;
     let mut lyric_rows = 0;
     let mut chorded_rows = 0;
     let mut words = String::new();
@@ -282,13 +291,18 @@ fn info<'a>(text: &str, part: &'a PartSpan) -> PartInfo<'a> {
         if has_word(code, "chordsoff")
             || has_word(code, "chordson")
             || has_word(code, "chordsoffonsmallpage")
-            || code.contains('^')
         {
             replayed = true;
+            tangled = true;
+        }
+        let line_carets = carets_in(code);
+        if line_carets > 0 {
+            replayed = true;
+            carets += line_carets;
         }
         lyric_rows += 1;
         let line_chords = chord_names(code);
-        if !line_chords.is_empty() {
+        if !line_chords.is_empty() || line_carets > 0 {
             chorded_rows += 1;
         }
         chords.extend(line_chords);
@@ -327,12 +341,16 @@ fn info<'a>(text: &str, part: &'a PartSpan) -> PartInfo<'a> {
             || !(inside::repeats(&rows, at) || rows[at..].iter().all(|r| r.chords.is_empty()))
         {
             replayed = true;
+            tangled = true;
         }
     } else if switches.len() > 1 {
         replayed = true;
+        tangled = true;
     }
     PartInfo {
         part,
+        carets: (carets > 0 && !tangled && chords.is_empty()).then_some(carets),
+        replayed: None,
         chords: (!replayed).then_some(chords),
         mid_switch,
         inside: inside.filter(|_| !replayed),
@@ -347,11 +365,79 @@ impl PartInfo<'_> {
     /// The rows that show chords on a paper when the part's own switch is
     /// `state`: none when it hides them there, those before the switch
     /// inside when that one hides the rest there, all of them otherwise.
+    /// The chords it plays: those it writes out, or those its `^` replay.
+    fn heard(&self) -> Option<&Vec<String>> {
+        self.chords.as_ref().or(self.replayed.as_ref())
+    }
+
     fn chorded_shown(&self, state: Chords, paper: Stage) -> usize {
         match &self.inside {
             _ if state.plain_on(paper) => 0,
             Some(inside) if inside.switch.plain_on(paper) => inside.chorded_before,
             _ => self.chorded_rows,
+        }
+    }
+}
+
+/// The chords a line replays: its `^`, an accent (`\^`) aside.
+fn carets_in(code: &str) -> usize {
+    code.match_indices('^')
+        .filter(|(at, _)| !code[..*at].ends_with('\\'))
+        .count()
+}
+
+/// The parts of the song as the generators see them, the chords their `^`
+/// replay read in (`replays`).
+fn infos_of<'a>(text: &str, scan: &'a Scan) -> Vec<PartInfo<'a>> {
+    let mut infos: Vec<PartInfo> = scan.parts.iter().map(|p| info(text, p)).collect();
+    replays(text, &mut infos);
+    infos
+}
+
+/// The chords each part replaying with `^` plays. Each part type keeps a
+/// memory of its own (the package's `songpart/sloka.cfg`; a starred part
+/// shares its kind's): the first part of the type with chords memorises
+/// them, or a later one saying `\memorize`, and every `^` plays the next
+/// of them. A part replaying exactly as many chords as were memorised
+/// plays them all, the same as the part they came from, so its chords can
+/// be hidden like those of a part that writes them out. One replaying
+/// fewer or more plays a progression of its own and is left as it is, and
+/// so is one borrowing another type's memory (`\usechords`, `\copychords`,
+/// `\replay`), which this does not follow.
+fn replays(text: &str, infos: &mut [PartInfo]) {
+    let mut memory: std::collections::HashMap<String, Vec<String>> = Default::default();
+    for info in infos.iter_mut() {
+        let register = info.part.kind.trim_end_matches('*').to_string();
+        let opening = code_of(&text[info.part.opening_rest.clone()]);
+        let says = |word: &str| {
+            has_word(opening, word)
+                || text[info.part.body.clone()]
+                    .lines()
+                    .any(|l| has_word(code_of(l), word))
+        };
+        if says("usechords") || says("replay") {
+            continue;
+        }
+        if says("copychords") {
+            // The later parts of the type replay another type's chords.
+            memory.remove(&register);
+            continue;
+        }
+        let memorizes = says("memorize");
+        match (&info.chords, info.carets) {
+            (Some(chords), _)
+                if !chords.is_empty() && (memorizes || !memory.contains_key(&register)) =>
+            {
+                memory.insert(register, chords.clone());
+            }
+            (None, Some(n)) => {
+                if let Some(memorised) = memory.get(&register)
+                    && memorised.len() == n
+                {
+                    info.replayed = Some(memorised.clone());
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -423,7 +509,7 @@ pub(super) fn lyric_words(code: &str) -> String {
 /// saves, then the later first. A change that saves no line is not offered.
 pub fn proposals(text: &str) -> Vec<Proposal> {
     let scan = scan(text);
-    let infos: Vec<PartInfo> = scan.parts.iter().map(|p| info(text, p)).collect();
+    let infos = infos_of(text, &scan);
 
     let mut proposals = Vec::new();
     let names = Names::of(text, &scan);
@@ -520,7 +606,7 @@ fn chords_off_of_kind(
         .iter()
         .copied()
         .filter(|&j| {
-            infos[j].chords.as_ref().is_some_and(|c| !c.is_empty())
+            infos[j].heard().is_some_and(|c| !c.is_empty())
                 && (!infos[j].mid_switch || infos[j].inside.is_some())
                 && (stage == Stage::AllPapers || infos[j].switch != Chords::Off)
         })
@@ -556,7 +642,7 @@ fn chords_off_of_kind(
         Some(_) => unplain(j),
         None => infos[j].switch,
     };
-    let has_chords = |j: usize| infos[j].chords.as_ref().is_some_and(|c| !c.is_empty());
+    let has_chords = |j: usize| infos[j].heard().is_some_and(|c| !c.is_empty());
     // The chord rows small paper hides: a layout may not hide fewer, or
     // fitting the page would make small paper longer.
     let hidden_small = |mask: u32| -> usize {
@@ -818,7 +904,7 @@ fn chords_off_of_kind(
 /// chorus of three lines). A chord played otherwise is not the same.
 fn plays_chords_of(earlier: &PartInfo, part: &PartInfo) -> bool {
     let played = |info: &PartInfo| -> Option<Vec<String>> {
-        info.chords.as_ref().map(|chords| {
+        info.heard().map(|chords| {
             chords
                 .iter()
                 .filter(|c| c.as_str() != "\\nochord")
@@ -1464,7 +1550,7 @@ fn joined_lines(
 /// when it offers nothing for a kind): the reasons found before typesetting.
 pub fn unjoinable(text: &str) -> Vec<String> {
     let scan = scan(text);
-    let infos: Vec<PartInfo> = scan.parts.iter().map(|p| info(text, p)).collect();
+    let infos = infos_of(text, &scan);
     let names = Names::of(text, &scan);
     joined_lines(&names, &infos, scan.lang.as_deref()).1
 }
@@ -2358,6 +2444,87 @@ mod tests {
         );
         // Only those bytes changed.
         assert_eq!(out.replacen("\\chordsoff", "", 1), text);
+    }
+
+    #[test]
+    fn a_part_replaying_the_chords_with_carets_can_hide_them() {
+        // Four `^` replay the four chords verse 1 memorised: the same chords.
+        let replaying = ["^Pět ^šest", "^sedm ^osm"];
+        let text = song(&[part("\\beginverse", &V), part("\\beginverse", &replaying)].concat());
+        let all = proposals(&text);
+        let p = all
+            .iter()
+            .find(|p| p.id == "chordsoff@10")
+            .expect("chordsoff@10");
+        assert!(
+            p.description
+                .starts_with("verse 2 repeats the chords of verse 1"),
+            "{}",
+            p.description
+        );
+        assert_eq!(p.gain_lines, 2);
+        assert!(applied(&text, "chordsoff@10").contains("\\beginverse\\chordsoff\n    ^Pět"));
+        assert!(ids(&text).contains(&"chordsoffonsmallpage@10".to_string()));
+
+        // Three of four: a progression of its own.
+        let fewer = ["^Pět ^šest", "^sedm osm"];
+        let text = song(&[part("\\beginverse", &V), part("\\beginverse", &fewer)].concat());
+        assert!(!ids(&text).iter().any(|id| id.starts_with("chordsoff")));
+
+        // A `^` beside a chord of its own: not followed.
+        let mixed = ["^Pět ^šest", "^sedm \\[F]osm"];
+        let text = song(&[part("\\beginverse", &V), part("\\beginverse", &mixed)].concat());
+        assert!(!ids(&text).iter().any(|id| id.starts_with("chordsoff")));
+    }
+
+    #[test]
+    fn carets_replay_the_latest_memorised_chords_of_their_own_kind() {
+        // Verse 2 memorises three chords of its own; verse 3 replays them.
+        let own = ["\\[D]Pět \\[A]šest", "\\[Hm]sedm osm"];
+        let replaying = ["^Devět ^deset", "^jedenáct"];
+        let text = song(
+            &[
+                part("\\beginverse", &V),
+                part("\\beginverse\\memorize", &own),
+                part("\\beginverse", &replaying),
+            ]
+            .concat(),
+        );
+        let all = proposals(&text);
+        let p = all
+            .iter()
+            .find(|p| p.id == "chordsoff@15")
+            .expect("chordsoff@15");
+        assert!(
+            p.description
+                .starts_with("verse 3 repeats the chords of verse 2"),
+            "{}",
+            p.description
+        );
+
+        // A chorus's three chords are no verse's to replay.
+        let text = song(
+            &[
+                part("\\beginchorus", &R),
+                part("\\beginverse", &V),
+                part("\\beginverse", &replaying),
+            ]
+            .concat(),
+        );
+        assert!(!ids(&text).iter().any(|id| id.starts_with("chordsoff")));
+
+        // Another type's chords borrowed: not followed.
+        let text = song(
+            &[
+                part("\\beginverse", &V),
+                part(
+                    "\\beginverse\\usechords{chorus}",
+                    &["^Pět ^šest", "^sedm ^osm"],
+                ),
+            ]
+            .concat(),
+        );
+        assert!(!ids(&text).iter().any(|id| id.starts_with("chordsoff")));
     }
 
     #[test]
