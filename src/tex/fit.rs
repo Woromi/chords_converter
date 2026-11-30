@@ -1021,14 +1021,23 @@ fn violations(plain: &[bool]) -> usize {
 /// A chorus sung again with the same words as the chorus before it becomes
 /// the one-line reminder `\insertchorus*`, when its chords are the same give
 /// or take one (`chords_close`): the reminder prints none, so the player
-/// plays the chorus before. So does a full `\insertchorus`. A chorus that
+/// plays the chorus before. So does a full `\insertchorus`, and on small
+/// paper alone too (`\iflargepaper\insertchorus\else\insertchorus*\fi`):
+/// once A4 fits, a chorus shortened to its reminder on A5 reads better than
+/// chords hidden in part after part (the user, on Pažitka). A chorus that
 /// comes back with new words or other chords keeps them.
 fn chorus_reminders(text: &str, scan: &Scan, infos: &[PartInfo], names: &Names) -> Vec<Proposal> {
     let choruses: Vec<usize> = (0..infos.len())
         .filter(|&i| infos[i].part.kind == "chorus")
         .collect();
+    // A repeat inside a condition is someone's decision about the papers,
+    // which nothing here should second-guess, unless it is the reminder on
+    // small paper this offers itself.
     if choruses.iter().any(|&i| infos[i].part.conditional)
-        || scan.chorus_repeats.iter().any(|(_, c)| *c)
+        || scan
+            .chorus_repeats
+            .iter()
+            .any(|(span, c)| *c && !small_paper_reminder(text, span))
     {
         return Vec::new();
     }
@@ -1121,10 +1130,11 @@ fn chorus_reminders(text: &str, scan: &Scan, infos: &[PartInfo], names: &Names) 
         });
     }
 
-    // A full reprint becomes the reminder of what it reprints.
-    for (r, (span, _)) in scan.chorus_repeats.iter().enumerate() {
+    // A full reprint becomes the reminder of what it reprints, on every
+    // paper or on small paper alone.
+    for (r, (span, conditional)) in scan.chorus_repeats.iter().enumerate() {
         let written = &text[span.clone()];
-        if written.starts_with("\\insertchorus*") {
+        if written.starts_with("\\insertchorus*") || *conditional {
             continue;
         }
         let Some(latest) = latest_of(span.start, repeat_number(written)).map(|i| &infos[i]) else {
@@ -1151,8 +1161,42 @@ fn chorus_reminders(text: &str, scan: &Scan, infos: &[PartInfo], names: &Names) 
             sources: vec![source_of(latest.part)],
             joins: None,
         });
+        let starred = written.replacen("\\insertchorus", "\\insertchorus*", 1);
+        proposals.push(Proposal {
+            id: format!("insertchorus*onsmallpage@{line}"),
+            kind: "insertchorus*onsmallpage",
+            stage: Stage::SmallPaper,
+            line,
+            description: format!(
+                "{} is reprinted in full: shorten it to \\insertchorus* on small paper",
+                names.repeats[r]
+            ),
+            gain_lines: rows.saturating_sub(1),
+            score: score_at(line),
+            edits: vec![Edit {
+                span: span.clone(),
+                replacement: format!("\\iflargepaper{written}\\else{starred}\\fi"),
+            }],
+            effects: Vec::new(),
+            sources: vec![source_of(latest.part)],
+            joins: None,
+        });
     }
     proposals
+}
+
+/// Whether a chorus repeat stands in the reminder on small paper that
+/// `chorus_reminders` writes: `\\iflargepaper\\insertchorus…\\else\\insertchorus*…\\fi`
+/// on a line of its own.
+fn small_paper_reminder(text: &str, span: &Range<usize>) -> bool {
+    let start = text[..span.start].rfind('\n').map_or(0, |at| at + 1);
+    let end = text[span.end..]
+        .find('\n')
+        .map_or(text.len(), |at| span.end + at);
+    let code = code_of(&text[start..end]).trim();
+    code.starts_with("\\iflargepaper\\insertchorus")
+        && code.contains("\\else\\insertchorus*")
+        && code.ends_with("\\fi")
 }
 
 /// Every two lines of every part of a kind joined into one (CLAUDE.md
@@ -3107,6 +3151,58 @@ mod tests {
         assert!(p.lengthens(Some(6), false));
         assert!(!p.lengthens(Some(3), false));
         assert!(!p.lengthens(None, true));
+    }
+
+    #[test]
+    fn a_chorus_reprinted_in_full_is_shortened_on_small_paper_alone() {
+        let text = song(
+            &[
+                part("\\beginverse", &V),
+                part("\\beginchorus", &R),
+                part("\\beginverse", &W),
+                "\\insertchorus\n\n".to_string(),
+                part("\\beginverse", &V),
+                "\\insertchorus\n\n".to_string(),
+            ]
+            .concat(),
+        );
+        let all = proposals(&text);
+        let small: Vec<&Proposal> = all
+            .iter()
+            .filter(|p| p.kind == "insertchorus*onsmallpage")
+            .collect();
+        assert_eq!(small.len(), 2);
+        assert!(small.iter().all(|p| p.stage == Stage::SmallPaper));
+        // As readable as the reminder on every paper, so before any chords
+        // hidden on small paper.
+        let first_hidden = all
+            .iter()
+            .position(|p| p.stage == Stage::SmallPaper && p.kind.starts_with("chordsoff"))
+            .unwrap();
+        let reminder = all.iter().position(|p| std::ptr::eq(p, small[0])).unwrap();
+        assert!(reminder < first_hidden);
+
+        let out = apply(&text, &[small[0]]).unwrap();
+        assert!(
+            out.contains("\n\\iflargepaper\\insertchorus\\else\\insertchorus*\\fi\n"),
+            "{out}"
+        );
+        // Tidy leaves it alone, and the other chorus can still be shortened,
+        // on small paper or on every paper.
+        assert!(
+            crate::tex::tidy::tidy(&out)
+                .0
+                .contains("\n\\iflargepaper\\insertchorus\\else\\insertchorus*\\fi\n")
+        );
+        let again = ids(&out);
+        assert_eq!(
+            again
+                .iter()
+                .filter(|id| id.starts_with("insertchorus*onsmallpage@"))
+                .count(),
+            1
+        );
+        assert!(again.iter().any(|id| id.starts_with("insertchorus*@")));
     }
 
     #[test]

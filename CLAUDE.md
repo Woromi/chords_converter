@@ -291,8 +291,10 @@ the ones that keep the song most readable first:
    *every* part of that kind can be joined the same way and the longer lines
    still fit the A5 column (it keeps every word and chord where it is sung);
    an odd last line stays alone when every part has as many lines;
-2. `\insertchorus*` for a chorus sung again (a glance back to the chorus),
-   then `\chordsoffonsmallpage` on parts that reprint chords already shown
+2. `\insertchorus*` for a chorus sung again (a glance back to the chorus;
+   on A5 alone, a full `\insertchorus` becomes
+   `\iflargepaper\insertchorus\else\insertchorus*\fi`), then
+   `\chordsoffonsmallpage` on parts that reprint chords already shown
    (chords read from elsewhere, line after line), on the parts nearest
    below a part showing the same chords (the second of two verses in a row
    rather than the first after a chorus), later parts first; before that,

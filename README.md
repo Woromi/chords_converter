@@ -181,6 +181,9 @@ Song.tex
   memorised (the first part of the type with chords, or a later one
   saying `\memorize`), and plays them all when it has as many `^` as they
   are chords, so its chords can be hidden too. Once A4 fits, the changes act on small paper only:
+  a chorus reprinted in full (`\insertchorus`) shortened to its reminder
+  there alone, `\iflargepaper\insertchorus\else\insertchorus*\fi`, as
+  readable as the reminder on every paper and so before any chords hidden;
   `\strummingoffonsmallpage` for a song with strumming patterns (A5 prints
   them a row each under the capo note), `\chordsoffonsmallpage`, then
   `\smalleronsmallpage` as the last resort.
@@ -195,7 +198,7 @@ Song.tex
   | join lines in pairs | 90 | every word and chord stays where it is sung |
   | an instrumental's row or a chorus reminder again, once with `\rep{n}` | 85 | nothing looked up elsewhere, only counted |
   | the second voice inline on A4 | 85 | every word and chord kept; which words go together read from the brackets |
-  | `\insertchorus*` | 80 | one glance back to the chorus, and back |
+  | `\insertchorus*`, on every paper or on small paper alone | 80 | one glance back to the chorus, and back |
   | `\chordsoff`, `\chordsoffonsmallpage` inside a part | 75 | the chords a line or two back, in the same part |
   | `\strummingoffonsmallpage` | 72 | every word and chord kept; the pattern, read once at the top, is not on A5 |
   | `\chordsoff`, `\chordsoffonsmallpage` | 70 | words read here, chords somewhere else, line after line |

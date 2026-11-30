@@ -1010,6 +1010,16 @@ fn shrink_to_fit(
         let Some(stages) = fit_state(&text, paper, measure, &mut measured)? else {
             break Stopped::Fits;
         };
+        // The changes are found in the song tidied, as every change after
+        // the first is (and as `replay` makes it again); a song that fits as
+        // it is is left as it is.
+        if steps.is_empty() {
+            let tidied = tex::tidy::tidy(&text).0;
+            if tidied != text {
+                text = tidied;
+                continue;
+            }
+        }
         if steps.len() >= MAX_STEPS {
             break Stopped::NothingLeft;
         }
@@ -1073,8 +1083,13 @@ fn shrink_to_fit(
 /// a change before it is left out, the part does not), and the steps as
 /// they were made. `None` when one is not offered
 /// any more without the change left out.
+///
+/// The song is tidied first, as it was after the first change: a change
+/// after it may act on what tidying made (a chorus typed again made
+/// `\insertchorus`, then shortened), and leaving the first change out
+/// must not take that away.
 fn replay(original: &str, steps: &[Step]) -> Result<Option<(String, Vec<Step>)>, String> {
-    let mut text = original.to_string();
+    let mut text = tex::tidy::tidy(original).0;
     let mut made = Vec::new();
     for step in steps {
         let all = tex::fit::proposals(&text);
@@ -1292,8 +1307,9 @@ a song shorter, for a person to accept or reject, rated by how readable they lea
 poor, last resort) and most readable first: a chorus shortened to its
 reminder line, chords hidden inside a part whose lines repeat its first
 lines' chords, chords hidden where they repeat ones shown just before
-(the nearer, the better, and late in the song rather than early), the
-strumming patterns hidden and a smaller type on small paper, and with
+(the nearer, the better, and late in the song rather than early), a
+chorus reprinted in full shortened on small paper alone, the strumming
+patterns hidden and a smaller type on small paper, and with
 --measure the second voice inline on A4 where no line gets too wide.
 --fit a4|a5 keeps to the ones that help fit that paper; --measure typesets
 the song with the songbook's own checkpaper.py (the songbook is
@@ -2230,7 +2246,9 @@ mod tests {
                     }
                 }
                 for line in text.lines().map(str::trim) {
-                    if line.starts_with("\\insertchorus*") {
+                    if line.starts_with("\\iflargepaper\\insertchorus") {
+                        weight += if small { 1 } else { 4 };
+                    } else if line.starts_with("\\insertchorus*") {
                         weight += 1;
                     } else if line.starts_with("\\insertchorus") {
                         weight += 4;
@@ -2272,9 +2290,15 @@ mod tests {
     fn a_song_fitting_a4_is_made_to_fit_a5_on_small_paper_alone() {
         let fitted = fit_paper_boats("a5", false, 38, 36);
         assert_eq!(fitted.stopped, Stopped::Fits);
-        assert_eq!(kinds(&fitted), ["chordsoffonsmallpageinside"]);
-        assert!(fitted.text.contains("    \\chordsoffonsmallpage\n"));
-        assert!(!fitted.text.contains("\\chordsoff\n"));
+        // The chorus sung again shortened on small paper, before any chords
+        // hidden (the user, on Pažitka); A4 keeps it in full.
+        assert_eq!(kinds(&fitted), ["insertchorus*onsmallpage"]);
+        assert!(
+            fitted
+                .text
+                .contains("\n\\iflargepaper\\insertchorus\\else\\insertchorus*\\fi\n")
+        );
+        assert!(!fitted.text.contains("\\chordsoff"));
     }
 
     #[test]
@@ -2309,10 +2333,18 @@ mod tests {
     fn a_change_the_later_ones_made_unnecessary_is_given_back() {
         // The chords hidden before the smaller type read better than it,
         // but the smaller type is needed anyway, and with the lines joined
-        // it fits 20 lines of small paper alone: only what is needed stays.
-        let fitted = shrink_to_fit(PAPER_BOATS, "a5", true, &mut lines_per_page(26, 20)).unwrap();
+        // and the chorus shortened it fits 17 lines of small paper alone:
+        // only what is needed stays.
+        let fitted = shrink_to_fit(PAPER_BOATS, "a5", true, &mut lines_per_page(26, 17)).unwrap();
         assert_eq!(fitted.stopped, Stopped::Fits);
-        assert_eq!(kinds(&fitted), ["joinlines", "smalleronsmallpage"]);
+        assert_eq!(
+            kinds(&fitted),
+            [
+                "joinlines",
+                "insertchorus*onsmallpage",
+                "smalleronsmallpage"
+            ]
+        );
     }
 
     #[test]
