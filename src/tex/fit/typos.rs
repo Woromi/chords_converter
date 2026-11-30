@@ -248,6 +248,7 @@ pub(super) fn typos(infos: &[PartInfo], names: &Names, lang: Option<&str>) -> Ve
     let lines = sung_lines(text, infos);
     let mut proposals = copies_differing(&lines, names);
     proposals.extend(mixed_apostrophes(&lines, text));
+    proposals.extend(typed_quotes(text, infos));
     if lang.is_some_and(|l| l.eq_ignore_ascii_case("english")) {
         proposals.extend(ties_in_english(text, infos));
     }
@@ -584,6 +585,110 @@ fn mixed_apostrophes(lines: &[Sung], text: &str) -> Vec<Proposal> {
     )]
 }
 
+/// Quotation marks typed by hand (`„…“`, `“…”`, `"…"`) where the songbook
+/// writes `\enquote{…}`, which sets the marks of the song's language. The
+/// marks of a part are paired in order, across lines too (a quote may run
+/// on), each pair one correction: an opening mark (`„`, `“`, `"`) and the
+/// next closing one (`“`, `”`, `"`). A pair whose braces do not balance
+/// between its marks (a quote that begins inside a `\multivoice` group and
+/// ends outside it) is left alone, as `\enquote{` would cut the group. An
+/// opening mark the part never closes is reported for a person to close,
+/// with nothing to apply. Single quotes are not looked at: `’` is an
+/// apostrophe too.
+fn typed_quotes(text: &str, infos: &[PartInfo]) -> Vec<Proposal> {
+    let mut proposals = Vec::new();
+    let mut seen = HashMap::new();
+    for info in infos {
+        // The marks of the part, outside comments, with the brace depth
+        // before each.
+        let body = info.part.body.clone();
+        let mut marks: Vec<(usize, char, i32)> = Vec::new();
+        let mut depth = 0i32;
+        let mut at = body.start;
+        for raw in text[body.clone()].split_inclusive('\n') {
+            let code = code_of(raw);
+            let mut escaped = false;
+            for (k, c) in code.char_indices() {
+                match c {
+                    _ if escaped => escaped = false,
+                    '\\' => escaped = true,
+                    '{' => depth += 1,
+                    '}' => depth -= 1,
+                    '„' | '“' | '”' | '"' => marks.push((at + k, c, depth)),
+                    _ => {}
+                }
+            }
+            at += raw.len();
+        }
+        let mut k = 0;
+        while k + 1 < marks.len() {
+            let (open, opener, open_depth) = marks[k];
+            let (close, closer, close_depth) = marks[k + 1];
+            let pairs = matches!(opener, '„' | '“' | '"')
+                && matches!(closer, '“' | '”' | '"')
+                && open_depth == close_depth
+                && !text[open..close].contains("\\begin")
+                && !text[open..close].contains("\\end");
+            if !pairs {
+                k += 1;
+                continue;
+            }
+            k += 2;
+            let line = text[..open].matches('\n').count() + 1;
+            let shown = excerpt(&text[open + opener.len_utf8()..close]);
+            proposals.push(correction(
+                numbered(format!("quotes@{line}"), &mut seen),
+                "quotes",
+                line,
+                format!("quotation marks typed by hand, {opener}{shown}…{closer}: \\enquote{{…}}"),
+                vec![
+                    Edit {
+                        span: open..open + opener.len_utf8(),
+                        replacement: "\\enquote{".to_string(),
+                    },
+                    Edit {
+                        span: close..close + closer.len_utf8(),
+                        replacement: "}".to_string(),
+                    },
+                ],
+            ));
+        }
+        // An opening mark left over at the end of the part: never closed.
+        if let Some(&(open, opener @ '„', _)) = marks.get(k).filter(|_| k + 1 == marks.len()) {
+            let line = text[..open].matches('\n').count() + 1;
+            let shown = excerpt(&text[open + opener.len_utf8()..body.end]);
+            proposals.push(correction(
+                numbered(format!("quotes@{line}"), &mut seen),
+                "quotes",
+                line,
+                format!(
+                    "a quotation mark opened and never closed in the part, {opener}{shown}…: close it with \\enquote{{…}} by hand"
+                ),
+                Vec::new(),
+            ));
+        }
+    }
+    proposals
+}
+
+/// The first words of a stretch of a song as they are sung: chords, `^`
+/// and ties left out.
+fn excerpt(code: &str) -> String {
+    let mut sung = String::new();
+    let mut rest = code;
+    while let Some(at) = rest.find("\\[") {
+        sung.push_str(&rest[..at]);
+        rest = rest[at..].find(']').map_or("", |end| &rest[at + end + 1..]);
+    }
+    sung.push_str(rest);
+    sung.replace('^', "")
+        .replace('~', " ")
+        .split_whitespace()
+        .take(4)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// `~` after a word in an English song: a space.
 fn ties_in_english(text: &str, infos: &[PartInfo]) -> Vec<Proposal> {
     let mut edits = Vec::new();
@@ -714,6 +819,58 @@ mod tests {
             &[("\\beginchorus", &first), ("\\beginchorus", &second)],
         );
         assert!(checked(&text).is_empty());
+    }
+
+    #[test]
+    fn quotation_marks_typed_by_hand_become_enquote() {
+        let verse = [
+            "Řekl: „\\[C]Pojď už \\[G]domů,“ a šel,",
+            "pak zas: “\\[Am]Kde jsi” a \"proč\".",
+            "% „v poznámce“ nic",
+        ];
+        let text = song("czech", &[("\\beginverse", &verse)]);
+        let found: Vec<Proposal> = checked(&text)
+            .into_iter()
+            .filter(|p| p.kind == "quotes")
+            .collect();
+        let mut ids: Vec<&str> = found.iter().map(|p| p.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, ["quotes@6", "quotes@7", "quotes@7.2"]);
+        let first = found.iter().find(|p| p.id == "quotes@6").unwrap();
+        assert_eq!(
+            first.description,
+            "quotation marks typed by hand, „Pojď už domů,…“: \\enquote{…}"
+        );
+        let all: Vec<&Proposal> = found.iter().collect();
+        let out = apply(&text, &all).unwrap();
+        assert!(
+            out.contains("Řekl: \\enquote{\\[C]Pojď už \\[G]domů,} a šel,\n    pak zas: \\enquote{\\[Am]Kde jsi} a \\enquote{proč}.\n    % „v poznámce“ nic"),
+            "{out}"
+        );
+
+        // Across lines, and a group cut: `\enquote` would break it.
+        let across = ["Řekl: „Pojď", "už domů,“ a šel"];
+        let out = apply(
+            &song("czech", &[("\\beginverse", &across)]),
+            &checked(&song("czech", &[("\\beginverse", &across)]))
+                .iter()
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+        assert!(
+            out.contains("Řekl: \\enquote{Pojď\n    už domů,} a šel"),
+            "{out}"
+        );
+        let cut = ["{\\multivoice{Řekl: „Pojď}{hej}} domů,“ a šel"];
+        let text = song("czech", &[("\\beginverse", &cut)]);
+        assert!(checked(&text).iter().all(|p| p.kind != "quotes"));
+
+        // Opened and never closed: for a person.
+        let open = ["Řekl: „Pojď už", "domů, a šel"];
+        let found = checked(&song("czech", &[("\\beginverse", &open)]));
+        let p = found.iter().find(|p| p.kind == "quotes").unwrap();
+        assert!(p.edits.is_empty());
+        assert!(p.description.contains("never closed"), "{}", p.description);
     }
 
     #[test]

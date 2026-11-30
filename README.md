@@ -401,6 +401,12 @@ cargo run -- check Song.tex
   prints them alike; this keeps the source consistent).
 - **`~` after a word in an English song**: a space. Ties are for Czech and
   Slovak; `\lrep~` and `~~~` for spacing stay.
+- **Quotation marks typed by hand** (kind `quotes`): `„…“`, `“…”` or
+  `"…"` in a part become `\enquote{…}`, which sets the marks of the song's
+  language. Marks pair in order, a quote may run over lines; a pair whose
+  braces don't balance in between is left alone, and an opening `„` the
+  part never closes is named for a person to close. Single quotes are not
+  looked at, `’` being an apostrophe too.
 
 - **Chords split across the lines unlike the other parts** (kind
   `chordlines`): parts of a kind with the same chords in the same order

@@ -135,7 +135,7 @@ impl Proposal {
     pub fn is_correction(&self) -> bool {
         matches!(
             self.kind,
-            "restructure" | "typo" | "apostrophes" | "tie" | "comma" | "chordlines"
+            "restructure" | "typo" | "apostrophes" | "tie" | "comma" | "chordlines" | "quotes"
         )
     }
 
@@ -143,7 +143,7 @@ impl Proposal {
     pub fn category(&self) -> &'static str {
         match self.kind {
             "restructure" => "restructure",
-            "typo" | "apostrophes" | "tie" | "comma" | "chordlines" => "typo",
+            "typo" | "apostrophes" | "tie" | "comma" | "chordlines" | "quotes" => "typo",
             _ => "fit",
         }
     }
