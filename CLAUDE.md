@@ -246,7 +246,9 @@ site's label: the refrain of She's Always A Woman came from the site as a
   A chorus sung again with a line or two more (its last line twice, a tag)
   is still reprinted, the extra lines after it as `\plus{line}`, chords
   and all, on lines of their own: `\insertchorus` (or `\insertchorus*`)
-  then `\plus{…}`. `tidy` writes it.
+  then `\plus{…}`. `tidy` writes it. The other way round, a line only the
+  first chorus sings is its own `\plus{…}` line, the last in the part: it
+  prints there, marked +, and no repeat prints it.
 - **A chorus sung again in full without chords** (a one-line chorus has
   nothing to shorten) is `\insertchorus[][\chordsoff]`, not a
   `\beginchorus\chordsoff` copy. The second bracket runs before the chorus's

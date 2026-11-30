@@ -118,6 +118,14 @@ it, so it is never left half written.
   spec asks: a chorus that comes back is never retyped. Only a copy with
   the chorus's own switches, and only plain lines (no comment, no switch)
   go into a `\plus`. It needs a package with `\plus` (`b592e71`).
+- **The other way round: a line only the first chorus sings becomes its own
+  `\plus{…}`** line, and its copies `\insertchorus`. The package prints a
+  part's own `\plus` lines with it, marked **+**, and leaves them out of
+  every repeat, so a copy is compared with the chorus up to them. Not when
+  a full `\insertchorus` reprints the chorus whole before the copy (it
+  would lose the line), nor when the chorus switches chords inside. It
+  needs a package that leaves a part's own `\plus` lines out of repeats
+  (`9ac1216`).
 - **A reminder typed out by hand becomes `\insertchorus*`**: a chorus of one
   sung line, chords off (`\chordsoff` on the opening line or on a line of
   its own before the words), ending in `...`, the rest commented out, with the

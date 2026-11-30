@@ -263,6 +263,9 @@ struct PartInfo<'a> {
     chorded_rows: usize,
     /// Its words, chords and macros left out, for comparing lyrics.
     words: String,
+    /// The rows of its own `\\plus` lines, with their chord rows: printed
+    /// with it, left out of its repeats.
+    plus_rows: usize,
 }
 
 fn info<'a>(text: &str, part: &'a PartSpan) -> PartInfo<'a> {
@@ -282,6 +285,7 @@ fn info<'a>(text: &str, part: &'a PartSpan) -> PartInfo<'a> {
     let mut carets = 0;
     let mut lyric_rows = 0;
     let mut chorded_rows = 0;
+    let mut plus_rows = 0;
     let mut words = String::new();
     for line in text[part.body.clone()].lines() {
         let code = code_of(line).trim();
@@ -304,6 +308,9 @@ fn info<'a>(text: &str, part: &'a PartSpan) -> PartInfo<'a> {
         let line_chords = chord_names(code);
         if !line_chords.is_empty() || line_carets > 0 {
             chorded_rows += 1;
+        }
+        if code.starts_with("\\plus") {
+            plus_rows += 1 + usize::from(!line_chords.is_empty());
         }
         chords.extend(line_chords);
         words.push_str(&lyric_words(code));
@@ -358,6 +365,7 @@ fn info<'a>(text: &str, part: &'a PartSpan) -> PartInfo<'a> {
         lyric_rows,
         chorded_rows,
         words,
+        plus_rows,
     }
 }
 
@@ -1154,7 +1162,8 @@ fn chorus_reminders(text: &str, scan: &Scan, infos: &[PartInfo], names: &Names) 
         let Some(latest) = latest_of(span.start, repeat_number(written)).map(|i| &infos[i]) else {
             continue;
         };
-        let rows = latest.lyric_rows + latest.chorded_rows;
+        // What the reprint prints: the chorus without its own `\\plus` lines.
+        let rows = latest.lyric_rows + latest.chorded_rows - latest.plus_rows;
         let line = text[..span.start].matches('\n').count() + 1;
         proposals.push(Proposal {
             id: format!("insertchorus*@{line}"),
@@ -1426,6 +1435,13 @@ fn joined_lines(
                     continue;
                 }
                 let code = code_of(&text[range.clone()]).trim();
+                // A part's own `\\plus` lines are printed only with it,
+                // marked +; joined to a line of the part they would print
+                // in every repeat.
+                if code.starts_with("\\plus") {
+                    refuse(format!("{part} ends in \\plus lines"));
+                    continue 'kind;
+                }
                 if inside::is_switch(code) || code == "\\chordson" {
                     switches.push((sung.len(), whole, code == "\\chordson"));
                     continue;
@@ -3465,6 +3481,34 @@ mod tests {
         assert_eq!(part_name("chorus2*"), "chorus 2");
         assert_eq!(part_name("guitarSolo"), "\\beginguitarSolo part");
         assert_eq!(part_name("solo"), "\\beginsolo part");
+    }
+
+    #[test]
+    fn a_choruss_own_plus_lines_are_not_reprinted_nor_joined() {
+        let own = [R[0], R[1], "\\plus{\\[C]jen jednou}"];
+        let text = song(
+            &[
+                part("\\beginverse", &V),
+                part("\\beginchorus", &own),
+                part("\\beginverse", &W),
+                "\\insertchorus\n\n".to_string(),
+            ]
+            .concat(),
+        );
+        let all = proposals(&text);
+        // The reprint prints the chorus's two lines and their chords, not
+        // the + line: three rows go to the reminder's one.
+        let p = all.iter().find(|p| p.kind == "insertchorus*").unwrap();
+        assert_eq!(p.gain_lines, 3);
+        assert!(
+            !all.iter()
+                .any(|p| p.kind == "joinlines" && p.description.contains("chorus"))
+        );
+        assert!(
+            unjoinable(&text)
+                .iter()
+                .any(|r| r.contains("ends in \\plus lines"))
+        );
     }
 
     #[test]

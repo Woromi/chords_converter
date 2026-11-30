@@ -810,32 +810,102 @@ fn repeated_choruses(text: &str, scan: &Scan) -> Vec<Change> {
     if conditional {
         return Vec::new();
     }
+    // Whether a full `\insertchorus` after `part`, before the next chorus
+    // written out, reprints it whole.
+    let reprinted_after = |part: &PartSpan| {
+        let next = choruses
+            .iter()
+            .find(|c| c.span.start > part.span.end)
+            .map_or(text.len(), |c| c.span.start);
+        scan.chorus_repeats.iter().any(|(span, _)| {
+            span.start > part.span.end
+                && span.start < next
+                && !text[span.clone()].starts_with("\\insertchorus*")
+        })
+    };
 
     let mut changes = Vec::new();
     // The chorus written out last, and the last of each number: a copy of
     // chorus 2 is compared with the latest chorus 2 (`\insertchorus[2]`
-    // reprints that one), an unnumbered one with the latest of all.
-    let mut latest: Option<&PartSpan> = None;
-    let mut by_number: Vec<(u32, &PartSpan)> = Vec::new();
+    // reprints that one), an unnumbered one with the latest of all. Each
+    // with the lines a repeat reprints (up to its own `\plus` lines) and
+    // whether one reprints it already.
+    let mut written: Vec<Written> = Vec::new();
+    let mut latest: Option<usize> = None;
+    let mut by_number: Vec<(u32, usize)> = Vec::new();
     for &repeat in &choruses {
         let of_number = match repeat.number {
             Some(n) => by_number
                 .iter()
                 .rev()
                 .find(|(m, _)| *m == n)
-                .map(|(_, p)| *p),
+                .map(|(_, w)| *w),
             None => latest,
         };
-        let Some((latest_one, (setup, extra))) =
-            of_number.and_then(|l| Some((l, reprint_setup(text, l, repeat)?)))
-        else {
-            latest = Some(repeat);
+        let found = of_number.and_then(|w| {
+            let state = &written[w];
+            if let Some(found) = reprint_setup(text, state.part, state.core, repeat) {
+                return Some((w, found, Vec::new()));
+            }
+            if state.reprinted {
+                return None;
+            }
+            sings_more(text, state.part, repeat).map(|more| (w, (None, Vec::new()), more))
+        });
+        let Some((w, (setup, extra), more)) = found else {
+            let body_lines = lines(&text[repeat.body.clone()]);
+            written.push(Written {
+                part: repeat,
+                core: core_len(&body_lines),
+                reprinted: reprinted_after(repeat),
+            });
+            latest = Some(written.len() - 1);
             if let Some(n) = repeat.number {
-                by_number.push((n, repeat));
+                by_number.push((n, written.len() - 1));
             }
             continue;
         };
-        let latest = latest_one;
+        let latest_part = written[w].part;
+        written[w].reprinted = true;
+        // The chorus written out first sings lines its repeat does not:
+        // they become its own `\plus` lines, left out of every repeat.
+        if !more.is_empty() {
+            let body = latest_part.body.clone();
+            let mut at = body.start;
+            let mut span: Option<Range<usize>> = None;
+            let mut replacement = String::new();
+            for (k, raw) in text[body.clone()].split_inclusive('\n').enumerate() {
+                let line = raw.trim_end_matches(['\n', '\r']);
+                if more.contains(&k) {
+                    let indent = &line[..line.len() - line.trim_start().len()];
+                    if !replacement.is_empty() {
+                        replacement.push('\n');
+                    }
+                    replacement.push_str(&format!("{indent}\\plus{{{}}}", line.trim()));
+                    let range = at..at + line.len();
+                    span = Some(span.map_or(range.clone(), |s| s.start..range.end));
+                }
+                at += raw.len();
+            }
+            let span = span.expect("lines to wrap");
+            let line = text[..span.start].matches('\n').count() + 1;
+            changes.push(Change {
+                span,
+                replacement,
+                line,
+                description: format!(
+                    "the chorus on line {} sings {} its repeat on line {} does not: \\plus{{…}}, left out of every repeat",
+                    latest_part.line,
+                    match more.len() {
+                        1 => "a line".to_string(),
+                        n => format!("{n} lines"),
+                    },
+                    repeat.line
+                ),
+                removed_lines: 0,
+            });
+            written[w].core = lines(&text[repeat.body.clone()]).len();
+        }
         let number = repeat.number.map(|n| n.to_string()).unwrap_or_default();
         let mut replacement = match (&setup, repeat.number) {
             (None, Some(n)) => format!("\\insertchorus[{n}]"),
@@ -846,9 +916,18 @@ fn repeated_choruses(text: &str, scan: &Scan) -> Vec<Change> {
             replacement.push_str(&format!("\n\\plus{{{line}}}"));
         }
         let description = match &setup {
+            None if !more.is_empty() => format!(
+                "the chorus is the one on line {} without {}, which only it sings: \\insertchorus",
+                latest_part.line,
+                if more.len() == 1 {
+                    "its last line"
+                } else {
+                    "its last lines"
+                }
+            ),
             None if !extra.is_empty() => format!(
                 "the chorus is the one on line {} and {} more: \\insertchorus\\plus{{…}}",
-                latest.line,
+                latest_part.line,
                 match extra.len() {
                     1 => "a line".to_string(),
                     n => format!("{n} lines"),
@@ -856,11 +935,11 @@ fn repeated_choruses(text: &str, scan: &Scan) -> Vec<Change> {
             ),
             None => format!(
                 "the chorus is the same as the one on line {}: \\insertchorus",
-                latest.line
+                latest_part.line
             ),
             Some(_) => format!(
                 "the chorus is the one on line {} with its chords off: {replacement}",
-                latest.line
+                latest_part.line
             ),
         };
         changes.push(Change {
@@ -874,28 +953,49 @@ fn repeated_choruses(text: &str, scan: &Scan) -> Vec<Change> {
     changes
 }
 
+/// A chorus written out, as `repeated_choruses` follows it.
+struct Written<'a> {
+    part: &'a PartSpan,
+    /// How many of its lines a repeat reprints: those before its own
+    /// `\plus` lines.
+    core: usize,
+    /// Whether a repeat reprints it whole already, so its lines may not
+    /// change into `\plus` lines.
+    reprinted: bool,
+}
+
+/// How many of a part's lines come before its first `\plus` line.
+fn core_len(lines: &[String]) -> usize {
+    lines
+        .iter()
+        .position(|l| l.starts_with("\\plus{") || l.starts_with("\\plus "))
+        .unwrap_or(lines.len())
+}
+
 /// Whether `repeat` prints what `latest` does, and if so, the setup a
 /// reprint needs for it and the lines it sings after it: `None` when it
 /// doesn't; `Some((None, extra))` when it is the same chorus, switches and
 /// all, then `extra` (none, or the lines for `\plus`); `Some((Some(setup),
-/// []))` when the repeat turns chords off that `latest` shows.
+/// []))` when the repeat turns chords off that `latest` shows. `core` is
+/// how many of `latest`'s lines a repeat reprints.
 fn reprint_setup(
     text: &str,
     latest: &PartSpan,
+    core: usize,
     repeat: &PartSpan,
 ) -> Option<(Option<String>, Vec<String>)> {
     let rest = |range: &Range<usize>| text[range.clone()].trim().to_string();
-    let (was_lines, now_lines) = (
-        lines(&text[latest.body.clone()]),
-        lines(&text[repeat.body.clone()]),
-    );
+    let was_all = lines(&text[latest.body.clone()]);
+    let was_lines = &was_all[..core.min(was_all.len())];
+    let now_lines = lines(&text[repeat.body.clone()]);
     let same_start = latest.number == repeat.number
         // Whatever stands behind `\endchorus` (`\rep{2}`) is not part of
         // what `\insertchorus` would print.
         && rest(&repeat.closing_rest).is_empty()
         && !uses_chord_memory(&text[latest.body.clone()])
         && !uses_chord_memory(&text[repeat.body.clone()])
-        && now_lines.starts_with(&was_lines);
+        && core_len(&now_lines) == now_lines.len()
+        && now_lines.starts_with(was_lines);
     if !same_start {
         return None;
     }
@@ -929,6 +1029,37 @@ fn reprint_setup(
         return None;
     }
     Some((Some(now), Vec::new()))
+}
+
+/// The other way round: the latest chorus sings all of `repeat` and then
+/// lines more, which only it sings. Those lines (their indices among the
+/// latest chorus's lines) can be its own `\plus` lines, printed with it,
+/// marked **+**, and left out of every repeat (package `9ac1216`).
+/// Only when the latest chorus has no `\plus` lines yet, both have the same
+/// switches and none inside, and the lines are plain.
+fn sings_more(text: &str, latest: &PartSpan, repeat: &PartSpan) -> Option<Vec<usize>> {
+    let rest = |range: &Range<usize>| text[range.clone()].trim().to_string();
+    let was_lines = lines(&text[latest.body.clone()]);
+    let now_lines = lines(&text[repeat.body.clone()]);
+    let switches = |body: &Range<usize>| {
+        text[body.clone()].lines().map(code_of).any(|code| {
+            ["chordsoff", "chordson", "chordsoffonsmallpage"]
+                .iter()
+                .any(|w| super::fit::has_word(code, w))
+        })
+    };
+    let fits = latest.number == repeat.number
+        && rest(&repeat.closing_rest).is_empty()
+        && rest(&latest.opening_rest) == rest(&repeat.opening_rest)
+        && !uses_chord_memory(&text[latest.body.clone()])
+        && !uses_chord_memory(&text[repeat.body.clone()])
+        && !switches(&latest.body)
+        && core_len(&was_lines) == was_lines.len()
+        && now_lines.iter().any(|l| !l.is_empty())
+        && was_lines.len() > now_lines.len()
+        && was_lines.starts_with(&now_lines)
+        && was_lines[now_lines.len()..].iter().all(|l| plain_line(l));
+    fits.then(|| (now_lines.len()..was_lines.len()).collect())
 }
 
 /// Whether a line can go into `\plus{…}` as it is: words and chords, with
@@ -1733,6 +1864,66 @@ mod tests {
                 .iter()
                 .all(|c| !c.replacement.contains("\\insertchorus"))
         );
+    }
+
+    #[test]
+    fn a_chorus_with_plus_lines_of_its_own_is_reprinted_without_them() {
+        // Its \plus line is left out of the repeat: a copy of the rest is
+        // the reprint.
+        let own = format!("{BODY}    \\plus{{\\[Am]just once}}\n");
+        let text = song(&[chorus("", &own, ""), VERSE.into(), chorus("", BODY, "")]);
+        let (tidied, changes) = tidy(&text);
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert!(
+            tidied.ends_with("\\endverse\n\n\\insertchorus\n\n\\endsong\n"),
+            "{tidied}"
+        );
+    }
+
+    #[test]
+    fn a_line_only_the_first_chorus_sings_becomes_its_plus_line() {
+        let first = format!("{BODY}    \\[Am]just \\[G]once\n");
+        let text = song(&[
+            chorus("", &first, ""),
+            VERSE.into(),
+            chorus("", BODY, ""),
+            VERSE.into(),
+            chorus("", BODY, ""),
+        ]);
+        let (tidied, changes) = tidy(&text);
+        assert_eq!(
+            tidied,
+            song(&[
+                chorus(
+                    "",
+                    &format!("{BODY}    \\plus{{\\[Am]just \\[G]once}}\n"),
+                    ""
+                ),
+                VERSE.into(),
+                "\\insertchorus\n\n".into(),
+                VERSE.into(),
+                "\\insertchorus\n\n".into(),
+            ])
+        );
+        assert!(
+            changes
+                .iter()
+                .any(|c| c.description.contains("sings a line its repeat on line")),
+            "{changes:?}"
+        );
+        assert!(tidy(&tidied).1.is_empty());
+
+        // A full reprint before the copy prints the line: it stays.
+        let text = song(&[
+            chorus("", &first, ""),
+            "\\insertchorus\n\n".into(),
+            chorus("", BODY, ""),
+        ]);
+        assert!(tidy(&text).0.contains("    \\[Am]just \\[G]once\n"));
+        // Chords switched inside: it stays.
+        let switched = format!("    \\chordsoff\n{first}");
+        let text = song(&[chorus("", &switched, ""), chorus("", BODY, "")]);
+        assert!(!tidy(&text).0.contains("\\plus"));
     }
 
     #[test]
