@@ -46,6 +46,17 @@ pub(super) fn parse_body(content: &str) -> Vec<Part> {
 /// Walks the body lines from `idx` on, attaching each chord line to the lyric
 /// line directly beneath it.
 fn parse_parts(mut lines: Vec<String>, mut idx: usize) -> Vec<Part> {
+    // Sharps and flats typed as signs (`C♯m`, `B♭`) are read as `#` and
+    // `b` on a line that is a line of chords with them so (`parse_chord`
+    // says why); a sign in the lyrics stays as it is.
+    for line in lines.iter_mut().skip(idx) {
+        if line.contains(['♯', '♭']) {
+            let read = line.replace('♯', "#").replace('♭', "b");
+            if is_chord_line(&read) {
+                *line = read;
+            }
+        }
+    }
     let mut parts: Vec<Part> = Vec::new();
     let mut current_type = PartType::Verse;
     // Whether a marker said so, or the part is simply the one we default to.
@@ -880,7 +891,14 @@ fn parse_chord_line(line: &str) -> Vec<PlacedChord> {
 /// Splits a raw chord string like "D/F#", "C\E" or "C#mi7" into a `Chord`.
 /// The website parsers reach for it wherever their page hands them a chord
 /// as one string, so that "Hmi7/Fis" is read apart the same way everywhere.
+///
+/// A sharp or flat typed as its sign ("C♯m", "B♭", as some sheets have it
+/// in their intros) is read as `#` and `b`: the songs package transposes
+/// only those, and keeps a sign as text (B♭ up two came out C#♭). One
+/// character for one, so the chord keeps its column.
 pub(super) fn parse_chord(s: &str) -> Chord {
+    let signs = s.replace('♯', "#").replace('♭', "b");
+    let s = signs.as_str();
     if is_no_chord_mark(s.trim()) {
         return Chord::no_chord();
     }
@@ -1053,6 +1071,28 @@ mod tests {
         let song = parse("Example Band - Morning Train\n===\nTime signature: 3 / 4\n\nlyrics\n");
 
         assert_eq!(song.meter.as_deref(), Some("3/4"));
+    }
+
+    #[test]
+    fn sharp_and_flat_signs_are_read_as_hash_and_b() {
+        let song = parse("C♯m      B♭  F♯m/G♭\nWe walk along the river\nsinging ♯ and ♭\n");
+        let line = &song.parts[0].lines[0];
+        assert_eq!(chords(line), ["C#m", "Bb", "F#m/Gb"]);
+        // The columns stay: one character for one.
+        let at: Vec<usize> = line.chords.iter().map(|c| c.position).collect();
+        assert_eq!(at, [0, 9, 13]);
+        // A sign in the lyrics is lyrics.
+        assert_eq!(song.parts[0].lines[1].lyrics, "singing ♯ and ♭");
+        assert_eq!(
+            chords(&Line {
+                lyrics: String::new(),
+                chords: vec![PlacedChord {
+                    chord: parse_chord("E♭maj7"),
+                    position: 0
+                }]
+            }),
+            ["Ebmaj7"]
+        );
     }
 
     #[test]

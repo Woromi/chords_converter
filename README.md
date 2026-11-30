@@ -409,6 +409,10 @@ cargo run -- check Song.tex
   prints them alike; this keeps the source consistent).
 - **`~` after a word in an English song**: a space. Ties are for Czech and
   Slovak; `\lrep~` and `~~~` for spacing stay.
+- **Sharps and flats typed as signs in chords** (kind `chordsigns`):
+  `\[C♯m]`, `\[B♭]` become `\[C#m]`, `\[B&]`, all in one finding. They
+  print, but `\transpose` moves the letter and keeps the sign as text
+  (`\[B♭]` up two is C#♭), and `checkkeys.py` cannot read them.
 - **Quotation marks typed by hand** (kind `quotes`): `„…“`, `“…”` or
   `"…"` in a part become `\enquote{…}`, which sets the marks of the song's
   language. Marks pair in order, a quote may run over lines; a pair whose
@@ -567,7 +571,9 @@ leaves behind — is then dropped from the block as a whole, chords and lyrics
 together.
 
 Both standard (`C#m7`) and Czech (`Cis`, `Dmi`, `As`) chord names are
-recognised, with the bass note written either `C/E` or `C\E`. Bar lines and
+recognised, sharps and flats typed as signs too (`C♯m`, `B♭` are read as
+`C#m`, `Bb`, which the songs package can transpose), with the bass note
+written either `C/E` or `C\E`. Bar lines and
 repeat marks (`|`, `:||`, `x2`) may share a line with chords. `N.C.` — *no
 chord*, the mark for a passage that goes on with none under it — is read as a
 chord of its own, so the line it stands on still reads as a line of chords and

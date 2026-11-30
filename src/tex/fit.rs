@@ -135,7 +135,14 @@ impl Proposal {
     pub fn is_correction(&self) -> bool {
         matches!(
             self.kind,
-            "restructure" | "typo" | "apostrophes" | "tie" | "comma" | "chordlines" | "quotes"
+            "restructure"
+                | "typo"
+                | "apostrophes"
+                | "tie"
+                | "comma"
+                | "chordlines"
+                | "quotes"
+                | "chordsigns"
         )
     }
 
@@ -143,7 +150,9 @@ impl Proposal {
     pub fn category(&self) -> &'static str {
         match self.kind {
             "restructure" => "restructure",
-            "typo" | "apostrophes" | "tie" | "comma" | "chordlines" | "quotes" => "typo",
+            "typo" | "apostrophes" | "tie" | "comma" | "chordlines" | "quotes" | "chordsigns" => {
+                "typo"
+            }
             _ => "fit",
         }
     }
@@ -2067,7 +2076,7 @@ fn list_words(words: &[String]) -> String {
 
 /// The kinds of finding about the whole song, not about a line: their mark
 /// may stand anywhere in the song.
-const SONG_WIDE_KINDS: [&str; 2] = ["apostrophes", "tie"];
+const SONG_WIDE_KINDS: [&str; 3] = ["apostrophes", "tie", "chordsigns"];
 
 /// The kinds a `% nocheck` line names (`% nocheck comma typo`); empty for a
 /// bare `% nocheck`, which stands for every kind. `None` for any other line.
@@ -3476,14 +3485,6 @@ mod tests {
     }
 
     #[test]
-    fn a_songs_own_kind_of_verse_is_named_as_one() {
-        assert_eq!(part_name("verseB"), "verse B");
-        assert_eq!(part_name("chorus2*"), "chorus 2");
-        assert_eq!(part_name("guitarSolo"), "\\beginguitarSolo part");
-        assert_eq!(part_name("solo"), "\\beginsolo part");
-    }
-
-    #[test]
     fn a_choruss_own_plus_lines_are_not_reprinted_nor_joined() {
         let own = [R[0], R[1], "\\plus{\\[C]jen jednou}"];
         let text = song(
@@ -3509,6 +3510,14 @@ mod tests {
                 .iter()
                 .any(|r| r.contains("ends in \\plus lines"))
         );
+    }
+
+    #[test]
+    fn a_songs_own_kind_of_verse_is_named_as_one() {
+        assert_eq!(part_name("verseB"), "verse B");
+        assert_eq!(part_name("chorus2*"), "chorus 2");
+        assert_eq!(part_name("guitarSolo"), "\\beginguitarSolo part");
+        assert_eq!(part_name("solo"), "\\beginsolo part");
     }
 
     #[test]

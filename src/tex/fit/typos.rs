@@ -249,6 +249,7 @@ pub(super) fn typos(infos: &[PartInfo], names: &Names, lang: Option<&str>) -> Ve
     let mut proposals = copies_differing(&lines, names);
     proposals.extend(mixed_apostrophes(&lines, text));
     proposals.extend(typed_quotes(text, infos));
+    proposals.extend(chord_signs(text));
     if lang.is_some_and(|l| l.eq_ignore_ascii_case("english")) {
         proposals.extend(ties_in_english(text, infos));
     }
@@ -671,6 +672,65 @@ fn typed_quotes(text: &str, infos: &[PartInfo]) -> Vec<Proposal> {
     proposals
 }
 
+/// Sharps and flats typed as signs in chords (`\[C♯m]`, `\[B♭]`, as
+/// sheets copied from the web have them) where the songs package reads
+/// `#` and `&`. Typeset, they print, but `\transpose` moves the letter and
+/// keeps the sign as text (`\[B♭]` up two is C#♭), and `checkkeys.py`
+/// cannot read the chord. All the chords of the song, outside comments,
+/// one finding: `♯` → `#`, `♭` → `&`.
+fn chord_signs(text: &str) -> Vec<Proposal> {
+    let mut edits = Vec::new();
+    let mut chords = Vec::new();
+    let mut first_line = None;
+    let mut at = 0;
+    for (n, raw) in text.split_inclusive('\n').enumerate() {
+        let code = code_of(raw);
+        let mut rest = 0;
+        while let Some(open) = code[rest..].find("\\[") {
+            let start = rest + open + 2;
+            let Some(len) = code[start..].find(']') else {
+                break;
+            };
+            let name = &code[start..start + len];
+            if name.contains(['♯', '♭']) {
+                for (k, c) in name.char_indices() {
+                    let replacement = match c {
+                        '♯' => "#",
+                        '♭' => "&",
+                        _ => continue,
+                    };
+                    let from = at + start + k;
+                    edits.push(Edit {
+                        span: from..from + c.len_utf8(),
+                        replacement: replacement.to_string(),
+                    });
+                }
+                if !chords.contains(&name) {
+                    chords.push(name);
+                }
+                first_line.get_or_insert(n + 1);
+            }
+            rest = start + len + 1;
+        }
+        at += raw.len();
+    }
+    let Some(line) = first_line else {
+        return Vec::new();
+    };
+    let named: Vec<String> = chords.iter().take(4).map(|c| format!("\\[{c}]")).collect();
+    vec![correction(
+        format!("chordsigns@{line}"),
+        "chordsigns",
+        line,
+        format!(
+            "chords with ♯ or ♭ signs ({}{}), which \\transpose cannot read: # and &",
+            named.join(", "),
+            if chords.len() > 4 { ", …" } else { "" }
+        ),
+        edits,
+    )]
+}
+
 /// The first words of a stretch of a song as they are sung: chords, `^`
 /// and ties left out.
 fn excerpt(code: &str) -> String {
@@ -871,6 +931,33 @@ mod tests {
         let p = found.iter().find(|p| p.kind == "quotes").unwrap();
         assert!(p.edits.is_empty());
         assert!(p.description.contains("never closed"), "{}", p.description);
+    }
+
+    #[test]
+    fn sharp_and_flat_signs_in_chords_become_hash_and_ampersand() {
+        let verse = ["\\[C♯m]Pojď už \\[B♭]domů, ♯ zní", "% \\[F♯]v poznámce"];
+        let bars = ["| \\[F♯m]\\[] | \\[C♯m]\\[] |"];
+        let text = song(
+            "czech",
+            &[("\\beginverse", &verse), ("\\begininstrumental", &bars)],
+        );
+        let found: Vec<Proposal> = checked(&text)
+            .into_iter()
+            .filter(|p| p.kind == "chordsigns")
+            .collect();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].line, 6);
+        assert_eq!(
+            found[0].description,
+            "chords with ♯ or ♭ signs (\\[C♯m], \\[B♭], \\[F♯m]), which \\transpose cannot read: # and &"
+        );
+        let out = apply(&text, &[&found[0]]).unwrap();
+        assert!(
+            out.contains("\\[C#m]Pojď už \\[B&]domů, ♯ zní\n    % \\[F♯]v poznámce"),
+            "{out}"
+        );
+        assert!(out.contains("| \\[F#m]\\[] | \\[C#m]\\[] |"), "{out}");
+        assert!(checked(&out).iter().all(|p| p.kind != "chordsigns"));
     }
 
     #[test]
