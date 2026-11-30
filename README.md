@@ -111,6 +111,13 @@ it, so it is never left half written.
   chords the latest chorus hides stays typed out. On the songbook: 21
   copies (Hallelujah, Yomara Nildar, …), all typeset the same. It needs a
   songbook whose `\insertchorus` takes the second bracket.
+- **A copy that sings the chorus and then more becomes `\insertchorus` and
+  a `\plus{…}` line for each line more** (the last line again, a tag),
+  chords and all; the package prints them under the reprint, marked **+**.
+  It is the one rule here that changes the page, by that mark, as the song
+  spec asks: a chorus that comes back is never retyped. Only a copy with
+  the chorus's own switches, and only plain lines (no comment, no switch)
+  go into a `\plus`. It needs a package with `\plus` (`b592e71`).
 - **A reminder typed out by hand becomes `\insertchorus*`**: a chorus of one
   sung line, chords off (`\chordsoff` on the opening line or on a line of
   its own before the words), ending in `...`, the rest commented out, with the
@@ -182,7 +189,8 @@ Song.tex
   saying `\memorize`), and plays them all when it has as many `^` as they
   are chords, so its chords can be hidden too. Once A4 fits, the changes act on small paper only:
   a chorus reprinted in full (`\insertchorus`) shortened to its reminder
-  there alone, `\iflargepaper\insertchorus\else\insertchorus*\fi`, as
+  there alone, `\iflargepaper\insertchorus\else\insertchorus*\fi` (its
+  `\plus` lines, if any, in both branches, the whole over several lines), as
   readable as the reminder on every paper and so before any chords hidden;
   `\strummingoffonsmallpage` for a song with strumming patterns (A5 prints
   them a row each under the capo note), `\chordsoffonsmallpage`, then

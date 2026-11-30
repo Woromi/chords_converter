@@ -2214,8 +2214,9 @@ mod tests {
 
     /// Typesets nothing: a page holds `a4` or `a5` printed lines, a line of
     /// words is one and its chord row another, unless the chords are off
-    /// there; a reminder is one line, a full reprint four, and the smaller
-    /// type on small paper takes a quarter off.
+    /// there; a reminder is one line, a full reprint four, a `\plus` line
+    /// one and its chord row another, and the smaller type on small paper
+    /// takes a quarter off.
     fn lines_per_page(
         a4: usize,
         a5: usize,
@@ -2245,8 +2246,23 @@ mod tests {
                         }
                     }
                 }
+                // Outside the parts, `\\iflargepaper … \\else … \\fi` on lines
+                // of their own: only the branch of this paper prints.
+                let mut branch: Option<bool> = None;
                 for line in text.lines().map(str::trim) {
-                    if line.starts_with("\\iflargepaper\\insertchorus") {
+                    match line {
+                        "\\iflargepaper" => branch = Some(true),
+                        "\\else" if branch.is_some() => branch = Some(false),
+                        "\\fi" => branch = None,
+                        _ => {}
+                    }
+                    if branch.is_some_and(|large| large == small) {
+                        continue;
+                    }
+                    if line.starts_with("\\plus{") {
+                        // An extra line under a repeat, its chords shown.
+                        weight += 1 + usize::from(line.contains("\\["));
+                    } else if line.starts_with("\\iflargepaper\\insertchorus") {
                         weight += if small { 1 } else { 4 };
                     } else if line.starts_with("\\insertchorus*") {
                         weight += 1;
@@ -2291,12 +2307,16 @@ mod tests {
         let fitted = fit_paper_boats("a5", false, 38, 36);
         assert_eq!(fitted.stopped, Stopped::Fits);
         // The chorus sung again shortened on small paper, before any chords
-        // hidden (the user, on Pažitka); A4 keeps it in full.
+        // hidden (the user, on Pažitka); A4 keeps it in full. The last one,
+        // the chorus and a line more since tidying, keeps its extra line in
+        // both.
         assert_eq!(kinds(&fitted), ["insertchorus*onsmallpage"]);
         assert!(
-            fitted
-                .text
-                .contains("\n\\iflargepaper\\insertchorus\\else\\insertchorus*\\fi\n")
+            fitted.text.contains(
+                "\n\\iflargepaper\n    \\insertchorus\n    \\plus{\\[C]fold another \\[G]one}\n\\else\n    \\insertchorus*\n    \\plus{\\[C]fold another \\[G]one}\n\\fi\n"
+            ),
+            "{}",
+            fitted.text
         );
         assert!(!fitted.text.contains("\\chordsoff"));
     }
@@ -2332,16 +2352,20 @@ mod tests {
     #[test]
     fn a_change_the_later_ones_made_unnecessary_is_given_back() {
         // The chords hidden before the smaller type read better than it,
-        // but the smaller type is needed anyway, and with the lines joined
-        // and the chorus shortened it fits 17 lines of small paper alone:
-        // only what is needed stays.
-        let fitted = shrink_to_fit(PAPER_BOATS, "a5", true, &mut lines_per_page(26, 17)).unwrap();
+        // but the smaller type is needed anyway, and with the lines joined,
+        // the choruses shortened and one verse's chords hidden inside it
+        // fits 12 lines of small paper: the other chords hidden on the way
+        // (11 lines keep three) are given back.
+        let fitted = shrink_to_fit(PAPER_BOATS, "a5", true, &mut lines_per_page(26, 12)).unwrap();
         assert_eq!(fitted.stopped, Stopped::Fits);
         assert_eq!(
             kinds(&fitted),
             [
                 "joinlines",
+                "joinlines",
                 "insertchorus*onsmallpage",
+                "insertchorus*onsmallpage",
+                "chordsoffonsmallpageinside",
                 "smalleronsmallpage"
             ]
         );

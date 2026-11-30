@@ -1161,7 +1161,26 @@ fn chorus_reminders(text: &str, scan: &Scan, infos: &[PartInfo], names: &Names) 
             sources: vec![source_of(latest.part)],
             joins: None,
         });
+        // The extra lines sung after it (`\\plus{…}`) go into both branches,
+        // after the repeat they belong to.
+        let end = plus_lines_end(text, span.end);
+        let pluses: Vec<&str> = plus_groups(&text[span.end..end]);
         let starred = written.replacen("\\insertchorus", "\\insertchorus*", 1);
+        let replacement = if pluses.is_empty() {
+            format!("\\iflargepaper{written}\\else{starred}\\fi")
+        } else {
+            let lines = |first: &str| {
+                std::iter::once(first)
+                    .chain(pluses.iter().copied())
+                    .map(|l| format!("    {l}\n"))
+                    .collect::<String>()
+            };
+            format!(
+                "\\iflargepaper\n{}\\else\n{}\\fi",
+                lines(written),
+                lines(&starred)
+            )
+        };
         proposals.push(Proposal {
             id: format!("insertchorus*onsmallpage@{line}"),
             kind: "insertchorus*onsmallpage",
@@ -1174,8 +1193,8 @@ fn chorus_reminders(text: &str, scan: &Scan, infos: &[PartInfo], names: &Names) 
             gain_lines: rows.saturating_sub(1),
             score: score_at(line),
             edits: vec![Edit {
-                span: span.clone(),
-                replacement: format!("\\iflargepaper{written}\\else{starred}\\fi"),
+                span: span.start..end,
+                replacement,
             }],
             effects: Vec::new(),
             sources: vec![source_of(latest.part)],
@@ -1186,17 +1205,57 @@ fn chorus_reminders(text: &str, scan: &Scan, infos: &[PartInfo], names: &Names) 
 }
 
 /// Whether a chorus repeat stands in the reminder on small paper that
-/// `chorus_reminders` writes: `\\iflargepaper\\insertchorus…\\else\\insertchorus*…\\fi`
-/// on a line of its own.
+/// `chorus_reminders` writes:
+/// `\iflargepaper\insertchorus…\else\insertchorus*…\fi`, on one line, or
+/// over several with its `\plus` lines.
 fn small_paper_reminder(text: &str, span: &Range<usize>) -> bool {
-    let start = text[..span.start].rfind('\n').map_or(0, |at| at + 1);
-    let end = text[span.end..]
-        .find('\n')
-        .map_or(text.len(), |at| span.end + at);
-    let code = code_of(&text[start..end]).trim();
+    let Some(open) = text[..span.end].rfind("\\iflargepaper") else {
+        return false;
+    };
+    let Some(close) = text[span.end..].find("\\fi").map(|at| span.end + at + 3) else {
+        return false;
+    };
+    let code: String = text[open..close]
+        .lines()
+        .map(code_of)
+        .collect::<String>()
+        .split_whitespace()
+        .collect();
     code.starts_with("\\iflargepaper\\insertchorus")
         && code.contains("\\else\\insertchorus*")
         && code.ends_with("\\fi")
+        && code.matches("\\iflargepaper").count() == 1
+}
+
+/// Where the `\plus{…}` lines after a repeat end: each follows the one
+/// before across a line break, but not across a blank line (the package's
+/// look-ahead). `at` when there are none.
+fn plus_lines_end(text: &str, at: usize) -> usize {
+    let mut end = at;
+    loop {
+        let rest = &text[end..];
+        let gap = rest.len() - rest.trim_start().len();
+        if rest[..gap].matches('\n').count() > 1 || !rest[gap..].starts_with("\\plus{") {
+            return end;
+        }
+        let Some(len) = group_end(&rest[gap + "\\plus".len()..]) else {
+            return end;
+        };
+        end += gap + "\\plus".len() + len;
+    }
+}
+
+/// The `\plus{…}` groups in a stretch of text, each as written.
+fn plus_groups(text: &str) -> Vec<&str> {
+    let mut groups = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("\\plus{") {
+        let after = &rest[at + "\\plus".len()..];
+        let Some(len) = group_end(after) else { break };
+        groups.push(&rest[at..at + "\\plus".len() + len]);
+        rest = &after[len..];
+    }
+    groups
 }
 
 /// Every two lines of every part of a kind joined into one (CLAUDE.md
@@ -3203,6 +3262,50 @@ mod tests {
             1
         );
         assert!(again.iter().any(|id| id.starts_with("insertchorus*@")));
+    }
+
+    #[test]
+    fn the_lines_sung_after_a_reprint_go_into_both_papers() {
+        let text = song(
+            &[
+                part("\\beginverse", &V),
+                part("\\beginchorus", &R),
+                part("\\beginverse", &W),
+                "\\insertchorus\n\n".to_string(),
+                part("\\beginverse", &V),
+                "\\insertchorus\n\\plus{\\[F]a zní}\n\\plus{a zní}\n\n".to_string(),
+            ]
+            .concat(),
+        );
+        let all = proposals(&text);
+        let last = all
+            .iter()
+            .filter(|p| p.kind == "insertchorus*onsmallpage")
+            .max_by_key(|p| p.line)
+            .unwrap();
+        let out = apply(&text, &[last]).unwrap();
+        let wrapped = "\n\\iflargepaper\n    \\insertchorus\n    \\plus{\\[F]a zní}\n    \\plus{a zní}\n\\else\n    \\insertchorus*\n    \\plus{\\[F]a zní}\n    \\plus{a zní}\n\\fi\n";
+        assert!(out.contains(wrapped), "{out}");
+        // Tidy keeps it, and the other chorus can still be shortened.
+        let tidied = crate::tex::tidy::tidy(&out).0;
+        assert!(tidied.contains(wrapped), "{tidied}");
+        assert!(
+            ids(&tidied)
+                .iter()
+                .any(|id| id.starts_with("insertchorus*onsmallpage@"))
+        );
+
+        // On every paper, the reminder keeps its extra lines under it.
+        let every = all
+            .iter()
+            .filter(|p| p.kind == "insertchorus*")
+            .max_by_key(|p| p.line)
+            .unwrap();
+        let out = apply(&text, &[every]).unwrap();
+        assert!(
+            out.contains("\n\\insertchorus*\n\\plus{\\[F]a zní}\n\\plus{a zní}\n"),
+            "{out}"
+        );
     }
 
     #[test]

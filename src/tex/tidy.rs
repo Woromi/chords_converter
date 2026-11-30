@@ -784,6 +784,14 @@ pub fn apply(text: &str, changes: &[Change]) -> String {
 /// reprint, before the chorus's own switches. Those can only turn more
 /// chords off, so a copy showing chords the first one hid stays typed out.
 ///
+/// A copy that sings the whole chorus and then more (its last line again,
+/// a tag) becomes `\insertchorus` with each extra line after it as
+/// `\plus{line}`, chords and all: the package prints them under the
+/// reprint, marked **+**. That is the one rewrite here that changes the
+/// page, by that mark, and it is what the song spec asks for: a chorus
+/// that comes back is never retyped. Only a copy with the same switches
+/// as the chorus gets it, and only plain lines go into a `\plus`.
+///
 /// `\insertchorus` reprints the *latest* chorus, number and all, so a
 /// chorus is only replaced when it matches the one before it (the last one
 /// not replaced), with the same number. Whatever
@@ -818,7 +826,7 @@ fn repeated_choruses(text: &str, scan: &Scan) -> Vec<Change> {
                 .map(|(_, p)| *p),
             None => latest,
         };
-        let Some((latest_one, setup)) =
+        let Some((latest_one, (setup, extra))) =
             of_number.and_then(|l| Some((l, reprint_setup(text, l, repeat)?)))
         else {
             latest = Some(repeat);
@@ -829,12 +837,23 @@ fn repeated_choruses(text: &str, scan: &Scan) -> Vec<Change> {
         };
         let latest = latest_one;
         let number = repeat.number.map(|n| n.to_string()).unwrap_or_default();
-        let replacement = match (&setup, repeat.number) {
+        let mut replacement = match (&setup, repeat.number) {
             (None, Some(n)) => format!("\\insertchorus[{n}]"),
             (None, None) => "\\insertchorus".to_string(),
             (Some(setup), _) => format!("\\insertchorus[{number}][{setup}]"),
         };
+        for line in &extra {
+            replacement.push_str(&format!("\n\\plus{{{line}}}"));
+        }
         let description = match &setup {
+            None if !extra.is_empty() => format!(
+                "the chorus is the one on line {} and {} more: \\insertchorus\\plus{{…}}",
+                latest.line,
+                match extra.len() {
+                    1 => "a line".to_string(),
+                    n => format!("{n} lines"),
+                }
+            ),
             None => format!(
                 "the chorus is the same as the one on line {}: \\insertchorus",
                 latest.line
@@ -856,24 +875,45 @@ fn repeated_choruses(text: &str, scan: &Scan) -> Vec<Change> {
 }
 
 /// Whether `repeat` prints what `latest` does, and if so, the setup a
-/// reprint needs for it: `None` when it doesn't; `Some(None)` when it is
-/// the same chorus, switches and all; `Some(Some(setup))` when the repeat
-/// turns chords off that `latest` shows.
-fn reprint_setup(text: &str, latest: &PartSpan, repeat: &PartSpan) -> Option<Option<String>> {
+/// reprint needs for it and the lines it sings after it: `None` when it
+/// doesn't; `Some((None, extra))` when it is the same chorus, switches and
+/// all, then `extra` (none, or the lines for `\plus`); `Some((Some(setup),
+/// []))` when the repeat turns chords off that `latest` shows.
+fn reprint_setup(
+    text: &str,
+    latest: &PartSpan,
+    repeat: &PartSpan,
+) -> Option<(Option<String>, Vec<String>)> {
     let rest = |range: &Range<usize>| text[range.clone()].trim().to_string();
-    let same_text = latest.number == repeat.number
+    let (was_lines, now_lines) = (
+        lines(&text[latest.body.clone()]),
+        lines(&text[repeat.body.clone()]),
+    );
+    let same_start = latest.number == repeat.number
         // Whatever stands behind `\endchorus` (`\rep{2}`) is not part of
         // what `\insertchorus` would print.
         && rest(&repeat.closing_rest).is_empty()
         && !uses_chord_memory(&text[latest.body.clone()])
         && !uses_chord_memory(&text[repeat.body.clone()])
-        && lines(&text[latest.body.clone()]) == lines(&text[repeat.body.clone()]);
-    if !same_text {
+        && now_lines.starts_with(&was_lines);
+    if !same_start {
         return None;
     }
+    let extra: Vec<String> = now_lines[was_lines.len()..].to_vec();
     let (was, now) = (rest(&latest.opening_rest), rest(&repeat.opening_rest));
+    if !extra.is_empty() {
+        // Chords switched inside the chorus would leave the extra lines in
+        // another state than a `\plus` prints them in.
+        let switches = text[repeat.body.clone()].lines().map(code_of).any(|code| {
+            ["chordsoff", "chordson", "chordsoffonsmallpage"]
+                .iter()
+                .any(|w| super::fit::has_word(code, w))
+        });
+        return (was == now && !switches && extra.iter().all(|line| plain_line(line)))
+            .then_some((None, extra));
+    }
     if was == now {
-        return Some(None);
+        return Some((None, Vec::new()));
     }
     // Which chords each turns off: on large paper, on small paper.
     let off = |switches: &str| -> Option<(bool, bool)> {
@@ -888,7 +928,33 @@ fn reprint_setup(text: &str, latest: &PartSpan, repeat: &PartSpan) -> Option<Opt
     if (was_large && !now_large) || (was_small && !now_small) {
         return None;
     }
-    Some(Some(now))
+    Some((Some(now), Vec::new()))
+}
+
+/// Whether a line can go into `\plus{…}` as it is: words and chords, with
+/// no comment (it would swallow the closing brace), no switch or setup
+/// (a `\plus` holds one line to print), and its braces balanced.
+fn plain_line(line: &str) -> bool {
+    let code = code_of(line);
+    let mut depth = 0i32;
+    for c in code.chars() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return false;
+        }
+    }
+    !line.trim().is_empty()
+        && code.trim() == line.trim()
+        && depth == 0
+        && !is_switch(code.trim())
+        && !super::fit::has_word(code, "chordson")
+        && !is_setup_line(code.trim())
+        && !code.contains("\\begin")
+        && !code.contains("\\end")
 }
 
 /// A part's lines with the spaces inside each one evened out. A line break
@@ -1603,6 +1669,69 @@ mod tests {
                 VERSE.into(),
                 "\\insertchorus\n\n".into()
             ])
+        );
+    }
+
+    #[test]
+    fn a_chorus_sung_again_with_more_becomes_insertchorus_plus() {
+        let more = format!("{BODY}    \\[Am]hello \\[G]again\n    and \\[C]once more\n");
+        let text = song(&[chorus("", BODY, ""), VERSE.into(), chorus("", &more, "")]);
+        let (tidied, changes) = tidy(&text);
+        assert_eq!(
+            tidied,
+            song(&[
+                chorus("", BODY, ""),
+                VERSE.into(),
+                "\\insertchorus\n\\plus{\\[Am]hello \\[G]again}\n\\plus{and \\[C]once more}\n\n"
+                    .into()
+            ])
+        );
+        assert_eq!(changes.len(), 1);
+        assert!(
+            changes[0]
+                .description
+                .ends_with("and 2 lines more: \\insertchorus\\plus{…}")
+                || changes[0].description.contains("2 lines"),
+            "{}",
+            changes[0].description
+        );
+        // Tidied once is tidied.
+        assert!(tidy(&tidied).1.is_empty());
+
+        // A line with a comment, or a copy with its own switches: typed out.
+        let commented = format!("{BODY}    \\[Am]hello % sung twice\n");
+        let text = song(&[chorus("", BODY, ""), chorus("", &commented, "")]);
+        assert!(
+            tidy(&text)
+                .1
+                .iter()
+                .all(|c| !c.replacement.contains("\\plus"))
+        );
+        let text = song(&[chorus("", BODY, ""), chorus("\\chordsoff", &more, "")]);
+        assert!(
+            tidy(&text)
+                .1
+                .iter()
+                .all(|c| !c.replacement.contains("\\insertchorus"))
+        );
+        // Chords switched inside the chorus: its extra lines are in another
+        // state than a `\plus` prints.
+        let switched = "    \\[C]Hello \\[G]there,\n    \\chordsoff\n    \\[F]hello\n";
+        let more = format!("{switched}    \\chordson\n    and \\[C]once more\n");
+        let text = song(&[chorus("", switched, ""), chorus("", &more, "")]);
+        assert!(
+            tidy(&text)
+                .1
+                .iter()
+                .all(|c| !c.replacement.contains("\\insertchorus"))
+        );
+        // Fewer lines than the chorus: not the chorus.
+        let text = song(&[chorus("", &more, ""), chorus("", BODY, "")]);
+        assert!(
+            tidy(&text)
+                .1
+                .iter()
+                .all(|c| !c.replacement.contains("\\insertchorus"))
         );
     }
 
