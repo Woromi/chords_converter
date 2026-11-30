@@ -24,7 +24,7 @@ use super::{
 /// Readability left by chords hidden inside a part: every word stays, and
 /// the chords are a line or two back, in the same part. Better than a whole
 /// part without chords (`CHORDS_OFF`), not as good as a reminder.
-const CHORDS_INSIDE: u8 = 75;
+pub(super) const CHORDS_INSIDE: u8 = 75;
 
 /// A sung line of a part: where it starts, its indentation, and its chords.
 pub(super) struct Row {

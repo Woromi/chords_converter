@@ -208,6 +208,7 @@ Song.tex
   | the second voice inline on A4 | 85 | every word and chord kept; which words go together read from the brackets |
   | `\insertchorus*`, on every paper or on small paper alone | 80 | one glance back to the chorus, and back |
   | `\chordsoff`, `\chordsoffonsmallpage` inside a part | 75 | the chords a line or two back, in the same part |
+  | `\chordsoff`, `\chordsoffonsmallpage` in the last `\plus` line of a full `\insertchorus`, playing a line of the chorus again | 75 | the chords a line or two back, in the chorus just reprinted |
   | `\strummingoffonsmallpage` | 72 | every word and chord kept; the pattern, read once at the top, is not on A5 |
   | `\chordsoff`, `\chordsoffonsmallpage` | 70 | words read here, chords somewhere else, line after line |
   | `\smalleronsmallpage` | 20 | the whole song harder to read |

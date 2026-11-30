@@ -521,7 +521,21 @@ pub fn proposals(text: &str) -> Vec<Proposal> {
     proposals.extend(reminders_in_a_row(text, &scan));
     proposals.extend(typos::typos(&infos, &names, scan.lang.as_deref()));
     proposals.extend(chordlines::chords_across_lines(&infos, &names));
+    proposals.extend(plus_chords_off(
+        text,
+        &scan,
+        &infos,
+        &names,
+        Stage::AllPapers,
+    ));
     proposals.extend(chords_off(&names, &infos, Stage::SmallPaper));
+    proposals.extend(plus_chords_off(
+        text,
+        &scan,
+        &infos,
+        &names,
+        Stage::SmallPaper,
+    ));
     proposals.extend(inside::chords_inside(&names, &infos, Stage::SmallPaper));
     proposals.extend(strumming_off(text, &scan));
     proposals.extend(smaller_type(text, &scan, &infos));
@@ -1198,6 +1212,91 @@ fn chorus_reminders(text: &str, scan: &Scan, infos: &[PartInfo], names: &Names) 
             }],
             effects: Vec::new(),
             sources: vec![source_of(latest.part)],
+            joins: None,
+        });
+    }
+    proposals
+}
+
+/// The chords of a `\plus` line hidden where they are those of a line of
+/// the chorus reprinted just above it (its last line sung again): on every
+/// paper (`\plus{\chordsoff …}`) or on small paper
+/// (`\plus{\chordsoffonsmallpage …}`). The chords are a line or two back,
+/// as for chords hidden inside a part, and score as those do.
+///
+/// Only the last `\plus` of a full `\insertchorus`: the package restores the
+/// chord state before each line under a reminder, but not under a full
+/// reprint, so a switch in one line there would hide the chords of the
+/// lines after it too (typeset, package `b592e71`). Under a reminder the
+/// chords are not just above, the reminder prints none.
+fn plus_chords_off(
+    text: &str,
+    scan: &Scan,
+    infos: &[PartInfo],
+    names: &Names,
+    stage: Stage,
+) -> Vec<Proposal> {
+    let (switch, kind) = match stage {
+        Stage::AllPapers => ("\\chordsoff", "chordsoffplus"),
+        Stage::SmallPaper => ("\\chordsoffonsmallpage", "chordsoffonsmallpageplus"),
+    };
+    let mut proposals = Vec::new();
+    for (r, (span, conditional)) in scan.chorus_repeats.iter().enumerate() {
+        let written = &text[span.clone()];
+        if *conditional || written.starts_with("\\insertchorus*") {
+            continue;
+        }
+        // The chorus it reprints: the latest of its number, or of all.
+        let number = repeat_number(written);
+        let Some(chorus) = infos.iter().rev().find(|i| {
+            i.part.kind == "chorus"
+                && i.part.span.end <= span.start
+                && (number.is_none() || i.part.number == number)
+        }) else {
+            continue;
+        };
+        if chorus.switch != Chords::Shown || chorus.mid_switch {
+            continue;
+        }
+        let end = plus_lines_end(text, span.end);
+        let Some(last) = plus_groups(&text[span.end..end]).last().copied() else {
+            continue;
+        };
+        let content = &last["\\plus{".len()..last.len() - 1];
+        if has_word(content, "chordsoff") || has_word(content, "chordsoffonsmallpage") {
+            continue;
+        }
+        let chords = chord_names(content);
+        // Which of the chorus's sung lines it plays again, counted from 1.
+        let Some(again) = text[chorus.part.body.clone()]
+            .lines()
+            .map(|line| code_of(line).trim())
+            .filter(|code| !code.is_empty() && !inside::is_switch(code))
+            .position(|code| chord_names(code) == chords)
+            .filter(|_| !chords.is_empty())
+        else {
+            continue;
+        };
+        let at = end - last.len() + "\\plus{".len();
+        let line = line_at(text, at);
+        proposals.push(Proposal {
+            id: format!("{kind}@{line}"),
+            kind,
+            stage,
+            line,
+            description: format!(
+                "the + line after {} plays the chords of the chorus's line {} again: {switch} in it",
+                names.repeats[r],
+                again + 1
+            ),
+            gain_lines: 1,
+            score: inside::CHORDS_INSIDE,
+            edits: vec![Edit {
+                span: at..at,
+                replacement: format!("{switch} "),
+            }],
+            effects: Vec::new(),
+            sources: vec![source_of(chorus.part)],
             joins: None,
         });
     }
@@ -3306,6 +3405,58 @@ mod tests {
             out.contains("\n\\insertchorus*\n\\plus{\\[F]a zní}\n\\plus{a zní}\n"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn a_plus_line_playing_a_line_of_the_chorus_can_hide_its_chords() {
+        let with = |after: &str| {
+            song(
+                &[
+                    part("\\beginverse", &V),
+                    part("\\beginchorus", &R),
+                    part("\\beginverse", &W),
+                    format!("{after}\n\n"),
+                ]
+                .concat(),
+            )
+        };
+        // The last line sung again, on line 21.
+        let text = with("\\insertchorus\n\\plus{\\[C]a zní znovu}");
+        let all = proposals(&text);
+        let p = all
+            .iter()
+            .find(|p| p.id == "chordsoffplus@21")
+            .unwrap_or_else(|| panic!("{:?}", all.iter().map(|p| &p.id).collect::<Vec<_>>()));
+        assert_eq!(p.score, inside::CHORDS_INSIDE);
+        assert_eq!(p.gain_lines, 1);
+        let out = apply(&text, &[p]).unwrap();
+        assert!(
+            out.contains("\\insertchorus\n\\plus{\\chordsoff \\[C]a zní znovu}\n"),
+            "{out}"
+        );
+        assert!(ids(&text).contains(&"chordsoffonsmallpageplus@21".to_string()));
+        // Hidden once is hidden.
+        assert!(!ids(&out).iter().any(|id| id.contains("plus@")));
+
+        // Chords of its own, a reminder above it, or a line after it.
+        for after in [
+            "\\insertchorus\n\\plus{\\[D]jinak}",
+            "\\insertchorus*\n\\plus{\\[C]a zní znovu}",
+            "\\insertchorus\n\\plus{\\[C]a zní znovu}\n\\plus{\\[D]jinak}",
+        ] {
+            assert!(
+                !ids(&with(after)).iter().any(|id| id.contains("plus@")),
+                "{after}"
+            );
+        }
+        // Two lines sung again: the last may hide its chords, the one before
+        // not (a switch there would hide the last one's too).
+        let text = with("\\insertchorus\n\\plus{\\[F]Refrén \\[G]zní}\n\\plus{\\[C]a zní}");
+        let found: Vec<String> = ids(&text)
+            .into_iter()
+            .filter(|id| id.starts_with("chordsoffplus@"))
+            .collect();
+        assert_eq!(found, ["chordsoffplus@22"]);
     }
 
     #[test]
